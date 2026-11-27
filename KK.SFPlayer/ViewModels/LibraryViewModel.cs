@@ -52,6 +52,7 @@ namespace KK.SFPlayer.ViewModels
             _getSort = getSort;
             _saveSort = saveSort;
             _player.PlaylistChanged += OnPlaylistChanged;
+            _playback.PropertyChanged += OnPlaybackChanged;
             State.PropertyChanged += OnStateChanged;
             Playlists.CollectionChanged += (_, _) => _playback.RefreshCommands();
         }
@@ -118,6 +119,8 @@ namespace KK.SFPlayer.ViewModels
                         PlayCommand = PlayCardCommand,
                     };
                     card.SetSort(GetSort(playlist.Id));
+                    card.IsCurrent = _playback.CanResumePlaylist(card.Playlist.Uri);
+                    card.IsPlaying = card.IsCurrent && _playback.IsPlaying;
                     PlaylistCards.Add(card);
                 }
             }
@@ -150,6 +153,7 @@ namespace KK.SFPlayer.ViewModels
             }
             _disposed = true;
             _player.PlaylistChanged -= OnPlaylistChanged;
+            _playback.PropertyChanged -= OnPlaybackChanged;
             State.PropertyChanged -= OnStateChanged;
             foreach (var card in PlaylistCards)
             {
@@ -165,8 +169,18 @@ namespace KK.SFPlayer.ViewModels
         }, true);
 
         [RelayCommand(CanExecute = nameof(CanUsePlayer))]
-        private Task PlayCardAsync(PlaylistInfo? playlist) => playlist is null ? Task.CompletedTask :
-            State.RunAsync(async cancellationToken =>
+        private Task PlayCardAsync(PlaylistInfo? playlist)
+        {
+            if (playlist is null)
+            {
+                return Task.CompletedTask;
+            }
+            if (_playback.CanResumePlaylist(playlist.Uri))
+            {
+                return _playback.TogglePlaybackCommand.CanExecute(null) ?
+                    _playback.TogglePlaybackCommand.ExecuteAsync(null) : Task.CompletedTask;
+            }
+            return State.RunAsync(async cancellationToken =>
             {
                 var card = PlaylistCards.FirstOrDefault(item => item.Playlist.Id == playlist.Id);
                 if (card is null)
@@ -188,8 +202,8 @@ namespace KK.SFPlayer.ViewModels
                 }
 
                 await _playback.PlayAsync(playlist.Uri, first, GetSort(playlist.Id), cancellationToken);
-                State.Status = string.Empty;
             });
+        }
 
         [RelayCommand]
         private void OpenSpotify(string? uri)
@@ -213,6 +227,20 @@ namespace KK.SFPlayer.ViewModels
             catch
             {
                 State.Status = NetworkConstants.NetworkError;
+            }
+        }
+
+        private void OnPlaybackChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName is not (nameof(PlaybackViewModel.CurrentPlaylistUri) or nameof(PlaybackViewModel.IsPlaying) or
+                nameof(PlaybackViewModel.HasStartedPlayback) or nameof(PlaybackViewModel.IsStarting)))
+            {
+                return;
+            }
+            foreach (var card in PlaylistCards)
+            {
+                card.IsCurrent = _playback.CanResumePlaylist(card.Playlist.Uri);
+                card.IsPlaying = card.IsCurrent && _playback.IsPlaying;
             }
         }
 

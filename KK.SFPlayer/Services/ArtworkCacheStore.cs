@@ -30,27 +30,6 @@ namespace KK.SFPlayer.Services
                 dataDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ApplicationConstants.AppName),
                 CacheDirectory);
             _directory = Path.Combine(root, "Playlists");
-            if (!persist)
-            {
-                return;
-            }
-            try
-            {
-                if (Directory.Exists(root))
-                {
-                    foreach (var file in Directory.EnumerateFiles(root))
-                    {
-                        var name = Path.GetFileName(file);
-                        if (name.Length == 64 && name.All(Uri.IsHexDigit))
-                        {
-                            TryDelete(file);
-                        }
-                    }
-                }
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-            }
         }
 
         public bool TryGet(string url, out byte[] bytes, string? version = null)

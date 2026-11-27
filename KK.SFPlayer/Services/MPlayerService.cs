@@ -19,11 +19,17 @@ using SpotifyAPI.Web.Http;
 
 namespace KK.SFPlayer.Services
 {
-    internal sealed class MPlayerService : IMPlayerService
+    internal sealed partial class MPlayerService : IMPlayerService, ITrackSearchService
     {
         private const int PageSize = 50;
         private const int AuthorizationTimeoutSeconds = 180;
         private static readonly Uri CallbackUri = new(AuthenticationConstants.RedirectUri);
+        private static readonly string[] RequiredScopes =
+        [
+            Scopes.PlaylistReadPrivate, Scopes.PlaylistReadCollaborative,
+            Scopes.PlaylistModifyPrivate, Scopes.PlaylistModifyPublic,
+            Scopes.UserModifyPlaybackState, Scopes.Streaming, Scopes.UserReadEmail, Scopes.UserReadPrivate,
+        ];
 
         private readonly SettingsStore _settings;
         private readonly SpotifyClientConfig _configuration;
@@ -45,7 +51,9 @@ namespace KK.SFPlayer.Services
         private PKCETokenResponse? _token;
         private string _clientId = string.Empty;
         private SpotifyClient? _client;
-        private string? _queuePlaylistUri;
+        private PlaybackQueueContext? _queueContext;
+        private PlaybackStartConfirmation? _playbackStart;
+        private bool _localPlaying;
         private bool _shuffleRequested;
         private bool? _shuffleState;
         private int _repeatRequested;
@@ -85,6 +93,8 @@ namespace KK.SFPlayer.Services
         public event EventHandler<string>? PlaylistChanged;
 
         public event EventHandler<string>? CacheWarning;
+
+        public event EventHandler<string>? PlaybackWarning;
 
         public void InvalidateTrackCache(string? playlistId = null)
         {
@@ -163,14 +173,14 @@ namespace KK.SFPlayer.Services
             _repeatState = mode;
         }
 
-        public void TogglePause()
+        public void SetPaused(bool paused)
         {
             if (!IsConnected || _playback is null)
             {
                 throw new InvalidOperationException(StreamingConstants.DeviceUnavailable);
             }
 
-            _playback.TogglePause();
+            _playback.SetPaused(paused);
         }
 
         public void SetVolume(double volume) => _playback?.SetVolume(Math.Clamp(volume, 0, 1));
@@ -186,6 +196,12 @@ namespace KK.SFPlayer.Services
             _client = null;
             if (_token is null)
             {
+                return false;
+            }
+            if (!HasRequiredScopes(_token))
+            {
+                _token = null;
+                _settings.ClearToken();
                 return false;
             }
 
@@ -223,8 +239,7 @@ namespace KK.SFPlayer.Services
                 CodeChallenge = challenge,
                 CodeChallengeMethod = "S256",
                 State = state,
-                Scope = [Scopes.PlaylistReadPrivate, Scopes.PlaylistReadCollaborative, Scopes.UserModifyPlaybackState,
-                    Scopes.Streaming, Scopes.UserReadEmail, Scopes.UserReadPrivate],
+                Scope = RequiredScopes,
             };
 
             Process.Start(new ProcessStartInfo(request.ToUri().AbsoluteUri) { UseShellExecute = true });
@@ -256,6 +271,10 @@ namespace KK.SFPlayer.Services
                     var token = await _oauth.RequestToken(
                         new PKCETokenRequest(clientId, code!, CallbackUri, verifier),
                         timeout.Token);
+                    if (!HasRequiredScopes(token))
+                    {
+                        throw new InvalidOperationException(AuthenticationConstants.AuthDenied);
+                    }
                     _cache.Clear(clientId);
                     _settings.SaveToken(clientId, token);
                     _clientId = clientId;
@@ -284,7 +303,10 @@ namespace KK.SFPlayer.Services
         public void Disconnect()
         {
             PreparationChanged?.Invoke(this, false);
-            _queuePlaylistUri = null;
+            _playbackStart?.Cancel();
+            _playbackStart = null;
+            _localPlaying = false;
+            _queueContext = null;
             _shuffleState = null;
             _shuffleRequested = false;
             _repeatRequested = 0;
@@ -480,19 +502,6 @@ namespace KK.SFPlayer.Services
 
                 position = track.Position;
             }
-            if (_playback is null)
-            {
-                throw new InvalidOperationException(StreamingConstants.Unsupported);
-            }
-
-            await GetClientAsync(cancellationToken);
-            if (!HasStreamingConsent())
-            {
-                throw new InvalidOperationException(StreamingConstants.Reauthorize);
-            }
-
-            var deviceId = await _playback.GetDeviceAsync(GetAccessTokenAsync, cancellationToken);
-            var client = await GetClientAsync(cancellationToken);
             TrackInfo[]? queue = null;
             var queuePosition = position;
             if (sort != 0)
@@ -506,46 +515,7 @@ namespace KK.SFPlayer.Services
                 }
             }
 
-            var previousPlaylistUri = _queuePlaylistUri;
-            var playbackStarted = false;
-            _queuePlaylistUri = playlistUri;
-            try
-            {
-                await client.Player.ResumePlayback(new PlayerResumePlaybackRequest
-                {
-                    DeviceId = deviceId,
-                    ContextUri = queue is null ? playlistUri : null,
-                    Uris = queue?.Select(track => track.Uri).ToList(),
-                    OffsetParam = queuePosition.HasValue ? new PlayerResumePlaybackRequest.Offset { Position = queuePosition.Value } : null,
-                }, cancellationToken);
-                playbackStarted = true;
-                if (_shuffleState != _shuffleRequested)
-                {
-                    await client.Player.SetShuffle(new PlayerShuffleRequest(_shuffleRequested) { DeviceId = deviceId }, cancellationToken);
-                    _shuffleState = _shuffleRequested;
-                }
-                if (_repeatState != _repeatRequested)
-                {
-                    await ApplyRepeatAsync(client, deviceId, _repeatRequested, cancellationToken);
-                    _repeatState = _repeatRequested;
-                }
-            }
-            catch (APIException exception) when (exception.Response?.StatusCode == HttpStatusCode.NotFound)
-            {
-                _queuePlaylistUri = null;
-                _shuffleState = null;
-                _repeatState = null;
-                _playback.Reset();
-                throw new InvalidOperationException(StreamingConstants.DeviceUnavailable);
-            }
-            catch
-            {
-                if (!playbackStarted)
-                {
-                    _queuePlaylistUri = previousPlaylistUri;
-                }
-                throw;
-            }
+            await StartPlaybackAsync(playlistUri, queue, queuePosition, cancellationToken, trackUri);
         }
 
         public void Dispose()
@@ -556,6 +526,7 @@ namespace KK.SFPlayer.Services
             }
 
             _disposed = true;
+            _playbackStart?.Cancel();
             _background.Cancel();
             if (_backgroundTasks.Any(task => !task.IsCompleted))
             {
@@ -699,13 +670,9 @@ namespace KK.SFPlayer.Services
 
         private void OnProgressChanged(object? sender, PlaybackProgress progress)
         {
-            var hasPlaylistContext = progress.ContextUri?.Contains(":playlist:", StringComparison.Ordinal) == true;
-            if (_queuePlaylistUri is not null && progress.TrackUri is not null &&
-                (!hasPlaylistContext || progress.ContextUri!.Split(':').Last() == _queuePlaylistUri.Split(':').Last()))
-            {
-                progress = progress with { ContextUri = _queuePlaylistUri };
-            }
+            progress = _queueContext?.Normalize(progress) ?? progress;
 
+            _playbackStart?.Observe(progress, _localPlaying);
             ProgressChanged?.Invoke(this, progress);
         }
 
@@ -740,11 +707,15 @@ namespace KK.SFPlayer.Services
             _playback.GetDeviceAsync(GetAccessTokenAsync, cancellationToken) :
             throw new InvalidOperationException(StreamingConstants.Unsupported);
 
-        private void OnPlayingChanged(object? sender, bool playing) => PlayingChanged?.Invoke(this, playing);
+        private void OnPlayingChanged(object? sender, bool playing)
+        {
+            _localPlaying = playing;
+            PlayingChanged?.Invoke(this, playing);
+        }
 
         private void PreparePlayback()
         {
-            if (_playback is null || !OperatingSystem.IsWindows() || !HasStreamingConsent())
+            if (_playback is null || !OperatingSystem.IsWindows())
             {
                 return;
             }
@@ -752,10 +723,10 @@ namespace KK.SFPlayer.Services
             _backgroundTasks.Add(PreparePlaybackAsync(_background.Token));
         }
 
-        private bool HasStreamingConsent()
+        private static bool HasRequiredScopes(PKCETokenResponse token)
         {
-            var scopes = (_token?.Scope ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            return new[] { Scopes.Streaming, Scopes.UserReadEmail, Scopes.UserReadPrivate }.All(scopes.Contains);
+            var scopes = (token.Scope ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return RequiredScopes.All(scopes.Contains);
         }
 
         private async Task PreparePlaybackAsync(CancellationToken cancellationToken)
@@ -770,7 +741,6 @@ namespace KK.SFPlayer.Services
             }
             catch (Exception)
             {
-                // Preparation is optional; Play retries initialization and reports any failure.
             }
             finally
             {
@@ -879,7 +849,11 @@ namespace KK.SFPlayer.Services
                 return null;
             }
 
-            return new TrackInfo(
+            return MapTrack(track, position, entry.AddedAt);
+        }
+
+        private static TrackInfo MapTrack(FullTrack track, int position, DateTime? addedAt = null) =>
+            new(
                 track.Uri,
                 track.Name ?? PlaybackConstants.UnnamedTrack,
                 track.Artists is { Count: > 0 } ?
@@ -889,8 +863,7 @@ namespace KK.SFPlayer.Services
                 track.Album?.Images?.FirstOrDefault()?.Url,
                 position,
                 track.DurationMs,
-                entry.AddedAt);
-        }
+                addedAt);
 
         private static string FormatDuration(long milliseconds)
         {

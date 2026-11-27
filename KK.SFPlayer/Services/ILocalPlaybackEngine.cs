@@ -19,9 +19,13 @@ namespace KK.SFPlayer.Services
 
         void PreviousTrack();
 
+        void RefreshState(string? trackUri = null);
+
+        Task PrepareStartAsync(CancellationToken cancellationToken);
+
         Task<string> GetDeviceAsync(Func<CancellationToken, Task<string>> getAccessToken, CancellationToken cancellationToken);
 
-        void TogglePause();
+        void SetPaused(bool paused);
 
         void SetVolume(double volume);
 

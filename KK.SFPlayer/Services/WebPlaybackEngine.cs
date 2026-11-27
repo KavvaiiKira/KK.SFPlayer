@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -22,6 +23,7 @@ namespace KK.SFPlayer.Services
         private readonly DispatcherTimer _brandingTimer = new() { Interval = TimeSpan.FromSeconds(AudioSessionConstants.RefreshIntervalSeconds) };
         private bool _isBranding;
         private bool _resetRequired;
+        private bool _isDeviceReady;
         private CancellationTokenSource? _session;
         private Task<string>? _connection;
         private Task? _initialization;
@@ -30,6 +32,9 @@ namespace KK.SFPlayer.Services
         private Func<CancellationToken, Task<string>>? _getAccessToken;
         private bool _disposed;
         private double _volume = StreamingConstants.DefaultVolume;
+        private readonly Dictionary<int, TaskCompletionSource> _startBarriers = [];
+        private int _barrierId;
+        private string? _trackUri;
 
         public WebPlaybackEngine(Func<IntPtr> getWindowHandle, string? profileDirectory = null)
         {
@@ -43,11 +48,25 @@ namespace KK.SFPlayer.Services
 
         public event EventHandler<string>? PlaybackError;
 
+        public event EventHandler<string>? PlaybackWarning;
+
         public event EventHandler<bool>? PlayingChanged;
 
         public event EventHandler<PlaybackModes>? ModesChanged;
 
         public event EventHandler<PlaybackProgress>? ProgressChanged;
+
+        public IReadOnlySet<int> GetPlaybackProcessIds()
+        {
+            try
+            {
+                return _environment?.GetProcessInfos().Select(process => process.ProcessId).Append(Environment.ProcessId).ToHashSet() ?? [];
+            }
+            catch (Exception exception) when (exception is COMException or InvalidOperationException)
+            {
+                return new HashSet<int>();
+            }
+        }
 
         public void Seek(int positionMs)
         {
@@ -56,19 +75,52 @@ namespace KK.SFPlayer.Services
                 throw new InvalidOperationException(StreamingConstants.DeviceUnavailable);
             }
 
-            _controller.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "seek", position = Math.Max(0, positionMs) }));
+            _controller.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "seek", position = Math.Max(0, positionMs), trackUri = _trackUri }));
         }
 
         public void NextTrack() => SendTransportCommand("next");
 
         public void PreviousTrack() => SendTransportCommand("previous");
 
-        public void TogglePause() => SendTransportCommand("toggle");
+        public void SetPaused(bool paused) => SendTransportCommand(paused ? "pause" : "resume");
+
+        public void RefreshState(string? trackUri = null)
+        {
+            if (_controller is not null)
+            {
+                _controller.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "refresh", trackUri }));
+            }
+        }
 
         public void SetVolume(double volume)
         {
             _volume = Math.Clamp(volume, 0, 1);
             _controller?.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "volume", volume = _volume }));
+        }
+
+        public async Task PrepareStartAsync(CancellationToken cancellationToken)
+        {
+            if (_controller is null || _connection?.IsCompletedSuccessfully != true)
+            {
+                throw new InvalidOperationException(StreamingConstants.DeviceUnavailable);
+            }
+            var id = ++_barrierId;
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _startBarriers[id] = ready;
+            try
+            {
+                _controller.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "prepare", id }));
+                await ready.Task.WaitAsync(TimeSpan.FromSeconds(StreamingConstants.ConnectionTimeoutSeconds), cancellationToken);
+            }
+            catch (TimeoutException)
+            {
+                ResetCore();
+                throw new InvalidOperationException(StreamingConstants.DeviceUnavailable);
+            }
+            finally
+            {
+                _startBarriers.Remove(id);
+            }
         }
 
         public async Task<string> GetDeviceAsync(
@@ -146,6 +198,34 @@ namespace KK.SFPlayer.Services
             Reset();
         }
 
+        internal void HandleSdkError(string? code)
+        {
+            if (code == "volume_error")
+            {
+                PlaybackWarning?.Invoke(this, StreamingConstants.VolumeFailed);
+                return;
+            }
+            var message = code switch
+            {
+                "authentication_error" => StreamingConstants.Reauthorize,
+                "account_error" => StreamingConstants.PremiumRequired,
+                "playback_error" => StreamingConstants.PlaybackFailed,
+                "transport_error" => StreamingConstants.TransportFailed,
+                "autoplay_failed" => StreamingConstants.AutoplayBlocked,
+                "not_ready" or "transport_timeout" => StreamingConstants.DeviceUnavailable,
+                _ => StreamingConstants.InitializationFailed,
+            };
+            if (code is "playback_error" or "transport_error" or "autoplay_failed")
+            {
+                if (_ready?.TrySetException(new InvalidOperationException(message)) != true)
+                {
+                    PlaybackError?.Invoke(this, message);
+                }
+                return;
+            }
+            Fail(message);
+        }
+
         private async void OnBrandingTick(object? sender, EventArgs e)
         {
             var session = _session;
@@ -157,7 +237,7 @@ namespace KK.SFPlayer.Services
             _isBranding = true;
             try
             {
-                var processIds = _environment.GetProcessInfos().Select(process => process.ProcessId).Append(Environment.ProcessId).ToHashSet();
+                var processIds = GetPlaybackProcessIds();
                 var cancellationToken = session.Token;
                 await Task.Run(() => AudioSessionBranding.Apply(processIds, ApplicationConstants.AppName, AudioSessionBranding.IconLocation, cancellationToken), cancellationToken);
             }
@@ -166,7 +246,6 @@ namespace KK.SFPlayer.Services
             }
             catch (Exception exception) when (exception is COMException or InvalidOperationException)
             {
-                // Mixer metadata is optional; device changes must not interrupt playback.
             }
             finally
             {
@@ -232,6 +311,14 @@ namespace KK.SFPlayer.Services
                 browser.Settings.IsWebMessageEnabled = true;
                 browser.NavigationStarting += (_, args) => args.Cancel = args.Uri != StreamingConstants.Page;
                 browser.NewWindowRequested += (_, args) => args.Handled = true;
+                browser.PermissionRequested += (_, args) =>
+                {
+                    if (args.PermissionKind is CoreWebView2PermissionKind.Microphone or CoreWebView2PermissionKind.Camera)
+                    {
+                        args.State = CoreWebView2PermissionState.Deny;
+                        args.Handled = true;
+                    }
+                };
                 browser.WebMessageReceived += OnWebMessageReceived;
                 browser.IsDocumentPlayingAudioChanged += (sender, _) => OnBrandingTick(sender, EventArgs.Empty);
                 _brandingTimer.Start();
@@ -304,7 +391,15 @@ namespace KK.SFPlayer.Services
                 switch (root.GetProperty("type").GetString())
                 {
                     case "loaded":
-                        _pageReady?.TrySetResult();
+                        if (root.TryGetProperty("protocolVersion", out var version) &&
+                            version.GetString() == StreamingConstants.BridgeProtocolVersion)
+                        {
+                            _pageReady?.TrySetResult();
+                        }
+                        else
+                        {
+                            Fail(StreamingConstants.InitializationFailed);
+                        }
                         break;
                     case "token":
                         var requestId = root.GetProperty("id").GetInt32();
@@ -315,15 +410,32 @@ namespace KK.SFPlayer.Services
                         }
 
                         break;
+                    case "prepared":
+                        if (_startBarriers.TryGetValue(root.GetProperty("id").GetInt32(), out var barrier))
+                        {
+                            barrier.TrySetResult();
+                        }
+                        break;
                     case "ready":
                         var deviceId = root.GetProperty("deviceId").GetString();
                         if (!string.IsNullOrWhiteSpace(deviceId))
                         {
+                            _isDeviceReady = true;
+                            if (_resetRequired && _connection is null)
+                            {
+                                _resetRequired = false;
+                                _connection = Task.FromResult(deviceId);
+                            }
                             _ready?.TrySetResult(deviceId);
                         }
 
                         break;
                     case "state":
+                        if (!_isDeviceReady)
+                        {
+                            break;
+                        }
+                        _trackUri = root.GetProperty("trackUri").GetString();
                         var playing = root.GetProperty("playing").GetBoolean();
                         if (playing)
                         {
@@ -341,14 +453,7 @@ namespace KK.SFPlayer.Services
                             root.TryGetProperty("artworkUrl", out var artworkUrl) ? artworkUrl.GetString() : null));
                         break;
                     case "error":
-                        Fail(root.GetProperty("code").GetString() switch
-                        {
-                            "authentication_error" => StreamingConstants.Reauthorize,
-                            "account_error" => StreamingConstants.PremiumRequired,
-                            "playback_error" => StreamingConstants.PlaybackFailed,
-                            "not_ready" => StreamingConstants.DeviceUnavailable,
-                            _ => StreamingConstants.InitializationFailed,
-                        });
+                        HandleSdkError(root.GetProperty("code").GetString());
                         break;
                 }
             }
@@ -367,10 +472,18 @@ namespace KK.SFPlayer.Services
         private void Fail(string message)
         {
             _resetRequired = true;
+            _isDeviceReady = false;
+            _trackUri = null;
+            _connection = null;
+            foreach (var barrier in _startBarriers.Values)
+            {
+                barrier.TrySetException(new InvalidOperationException(message));
+            }
+            PlayingChanged?.Invoke(this, false);
+            ProgressChanged?.Invoke(this, new PlaybackProgress(0, 0, false, null));
             _pageReady?.TrySetException(new InvalidOperationException(message));
             if (_ready?.TrySetException(new InvalidOperationException(message)) != true)
             {
-                _connection = null;
                 PlaybackError?.Invoke(this, message);
             }
         }
@@ -378,6 +491,13 @@ namespace KK.SFPlayer.Services
         private void ResetCore()
         {
             _resetRequired = false;
+            foreach (var barrier in _startBarriers.Values)
+            {
+                barrier.TrySetCanceled();
+            }
+            _startBarriers.Clear();
+            _isDeviceReady = false;
+            _trackUri = null;
             _brandingTimer.Stop();
             _environment = null;
             _session?.Cancel();

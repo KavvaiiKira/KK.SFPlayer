@@ -1147,7 +1147,7 @@ namespace KK.SFPlayer.Tests
         public async Task PlaybackWithoutSdkContextKeepsPlaylistBeforeAndAfterPlayResponse(int sort, string? sdkContext)
         {
             using var context = new TestContext(request => request.Path.EndsWith("/items", StringComparison.Ordinal) ?
-                Json("{\"items\":[{\"item\":" + TrackJson + "}],\"total\":1,\"next\":null}") :
+                Json("{\"items\":[{\"item\":" + TrackJson + "},{\"item\":" + TrackJson.Replace("spotify:track:one", "spotify:track:next") + "}],\"total\":2,\"next\":null}") :
                 new HttpResponseMessage(HttpStatusCode.NoContent));
             context.SeedToken(false);
             await context.Player.RestoreAsync(ClientId, CancellationToken.None);
@@ -1286,7 +1286,7 @@ namespace KK.SFPlayer.Tests
         }
 
         [Fact]
-        public async Task OldAuthorizationRequiresNewStreamingConsentBeforePlayback()
+        public async Task SessionWithoutRequiredPermissionsIsNotRestored()
         {
             if (!OperatingSystem.IsWindows())
             {
@@ -1298,12 +1298,11 @@ namespace KK.SFPlayer.Tests
             var token = context.Store.LoadToken(ClientId)!;
             token.Scope = "playlist-read-private user-modify-playback-state";
             context.Store.SaveToken(ClientId, token);
-            await context.Player.RestoreAsync(ClientId, CancellationToken.None);
+            var restored = await context.Player.RestoreAsync(ClientId, CancellationToken.None);
 
-            var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                context.Player.PlayAsync("spotify:playlist:demo", null, CancellationToken.None));
-
-            Assert.Equal(StreamingConstants.Reauthorize, error.Message);
+            Assert.False(restored);
+            Assert.False(context.Player.IsConnected);
+            Assert.Null(context.Store.LoadToken(ClientId));
             Assert.Null(context.Playback.Token);
             Assert.Empty(context.Handler.Requests);
         }
@@ -1353,7 +1352,8 @@ namespace KK.SFPlayer.Tests
             await viewModel.Playlist.PlayPlaylistCommand.ExecuteAsync(null);
 
             Assert.Equal(PlaybackConstants.NoDevice, viewModel.State.Status);
-            Assert.Equal(1, context.Playback.ResetCount);
+            Assert.Equal(2, context.Playback.ResetCount);
+            Assert.Equal(2, context.Handler.Requests.Count(request => request.Path == "/v1/me/player/play"));
             Assert.True(viewModel.State.IsConnected);
             Assert.False(viewModel.State.IsBusy);
         }
@@ -1405,7 +1405,7 @@ namespace KK.SFPlayer.Tests
                     RefreshToken = "old-refresh",
                     ExpiresIn = 3600,
                     TokenType = "Bearer",
-                    Scope = "streaming user-read-email user-read-private user-modify-playback-state",
+                    Scope = "playlist-read-private playlist-read-collaborative playlist-modify-public playlist-modify-private streaming user-read-email user-read-private user-modify-playback-state",
                     CreatedAt = expired ? DateTime.UtcNow.AddHours(-2) : DateTime.UtcNow,
                 });
             }
@@ -1432,7 +1432,22 @@ namespace KK.SFPlayer.Tests
 
             public void Seek(int positionMs) => Seeks.Add(positionMs);
 
-            public void PublishProgress(PlaybackProgress progress) => ProgressChanged?.Invoke(this, progress);
+            private PlaybackProgress? _lastProgress;
+
+            public void PublishProgress(PlaybackProgress progress)
+            {
+                _lastProgress = progress;
+                ProgressChanged?.Invoke(this, progress);
+            }
+
+            public void RefreshState(string? trackUri = null)
+            {
+                if (_lastProgress is { } progress)
+                {
+                    PublishPlaying(IsPlaying);
+                    PublishProgress(progress);
+                }
+            }
 
             public void PublishPlaying(bool playing)
             {
@@ -1444,13 +1459,29 @@ namespace KK.SFPlayer.Tests
 
             public void PublishModes(bool shuffle, int repeat) => ModesChanged?.Invoke(this, new PlaybackModes(shuffle, repeat));
 
+            public Action? NextRequested { get; set; }
+            public Action? PreviousRequested { get; set; }
+            public TaskCompletionSource? StartBarrier { get; set; }
+            public int ToggleCount { get; private set; }
+
+            public Task PrepareStartAsync(CancellationToken cancellationToken) =>
+                StartBarrier?.Task.WaitAsync(cancellationToken) ?? Task.CompletedTask;
+
             public int NextCount { get; private set; }
 
             public int PreviousCount { get; private set; }
 
-            public void NextTrack() => NextCount++;
+            public void NextTrack()
+            {
+                NextCount++;
+                NextRequested?.Invoke();
+            }
 
-            public void PreviousTrack() => PreviousCount++;
+            public void PreviousTrack()
+            {
+                PreviousCount++;
+                PreviousRequested?.Invoke();
+            }
 
             public event EventHandler<bool>? PlayingChanged;
 
@@ -1458,9 +1489,10 @@ namespace KK.SFPlayer.Tests
 
             public double Volume { get; private set; } = StreamingConstants.DefaultVolume;
 
-            public void TogglePause()
+            public void SetPaused(bool paused)
             {
-                IsPlaying = !IsPlaying;
+                ToggleCount++;
+                IsPlaying = !paused;
                 PlayingChanged?.Invoke(this, IsPlaying);
             }
 

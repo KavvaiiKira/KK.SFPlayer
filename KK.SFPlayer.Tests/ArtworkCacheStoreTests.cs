@@ -94,32 +94,6 @@ namespace KK.SFPlayer.Tests
             }
         }
 
-        [Fact]
-        public void LegacyMixedArtworkFilesAreRemovedWithoutDeletingOtherFiles()
-        {
-            var directory = Path.Combine(Path.GetTempPath(), "KK.SFPlayer.Tests", Guid.NewGuid().ToString("N"));
-            var cacheDirectory = Path.Combine(directory, "ArtworkCache");
-            try
-            {
-                Directory.CreateDirectory(cacheDirectory);
-                var legacy = Path.Combine(cacheDirectory, new string('A', 64));
-                var other = Path.Combine(cacheDirectory, "keep.txt");
-                File.WriteAllText(legacy, "old artwork");
-                File.WriteAllText(other, "keep");
-                _ = new ArtworkCacheStore(directory);
-                Assert.False(File.Exists(legacy));
-                Assert.True(File.Exists(other));
-            }
-            finally
-            {
-                var root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "KK.SFPlayer.Tests")) + Path.DirectorySeparatorChar;
-                if (Directory.Exists(directory) && Path.GetFullPath(directory).StartsWith(root, StringComparison.OrdinalIgnoreCase))
-                {
-                    Directory.Delete(directory, true);
-                }
-            }
-        }
-
         private sealed class ImageHandler : HttpMessageHandler
         {
             public int Requests { get; private set; }

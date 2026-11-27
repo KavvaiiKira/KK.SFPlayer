@@ -7,6 +7,7 @@ using System.ComponentModel;
 using System;
 using KK.SFPlayer.ViewModels;
 using KK.SFPlayer.Constants;
+using KK.SFPlayer.Models.Records;
 using Avalonia.VisualTree;
 
 namespace KK.SFPlayer.Views
@@ -32,6 +33,7 @@ namespace KK.SFPlayer.Views
                 }
             };
             AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+            AddHandler(PointerPressedEvent, OnSearchOutsidePressed, RoutingStrategies.Tunnel);
             ProgressSlider.AddHandler(PointerPressedEvent, OnSeekPointerPressed, RoutingStrategies.Tunnel);
             ProgressSlider.AddHandler(PointerReleasedEvent, OnSeekPointerReleased, RoutingStrategies.Bubble, true);
             ProgressSlider.AddHandler(KeyDownEvent, OnSeekKeyDown, RoutingStrategies.Tunnel);
@@ -62,6 +64,54 @@ namespace KK.SFPlayer.Views
             };
         }
 
+        private void OnSearchHeaderPointerMoved(object? sender, PointerEventArgs e)
+        {
+            var left = (Bounds.Width - SearchConstants.FieldWidth) / 2;
+            var x = e.GetPosition(this).X;
+            if (x >= left && x <= left + SearchConstants.FieldWidth)
+            {
+                OnSearchPointerEntered(sender, e);
+            }
+            else
+            {
+                SearchOverlay.ScheduleAutoClose();
+            }
+        }
+
+        private void OnSearchPointerEntered(object? sender, PointerEventArgs e)
+        {
+            SearchOverlay.CancelAutoClose();
+            (DataContext as MainViewModel)?.Search.Open();
+        }
+
+        private void OnSearchPointerExited(object? sender, PointerEventArgs e) => SearchOverlay.ScheduleAutoClose();
+
+        private void OnSearchOutsidePressed(object? sender, PointerPressedEventArgs e)
+        {
+            if (DataContext is MainViewModel { Search.IsOpen: true } model && e.Source is Visual visual && !SearchOverlay.ContainsInput(visual))
+            {
+                model.Search.Close();
+            }
+        }
+
+        private void OnPickerBackgroundPressed(object? sender, PointerPressedEventArgs e)
+        {
+            if (e.Source is Visual visual && !ReferenceEquals(visual, PlaylistPicker) && !PlaylistPicker.IsVisualAncestorOf(visual))
+            {
+                (DataContext as MainViewModel)?.Search.Close();
+            }
+        }
+
+        private void OnAddPlaylistTapped(object? sender, TappedEventArgs e)
+        {
+            if (sender is Control { DataContext: PlaylistInfo playlist } && DataContext is MainViewModel model &&
+                model.Search.AddToPlaylistCommand.CanExecute(playlist))
+            {
+                model.Search.AddToPlaylistCommand.Execute(playlist);
+                e.Handled = true;
+            }
+        }
+
         private void OnVolumePointerEntered(object? sender, PointerEventArgs e)
         {
             _volumeCloseTimer.Stop();
@@ -78,6 +128,12 @@ namespace KK.SFPlayer.Views
 
         private void OnWindowKeyDown(object? sender, KeyEventArgs e)
         {
+            if (e.Key == Key.Escape && DataContext is MainViewModel model && (model.Search.IsOpen || model.Search.IsPickerOpen))
+            {
+                model.Search.Close();
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.Enter && DataContext is MainViewModel { IsSettingsOpen: false, IsLogoutConfirmationOpen: false })
             {
                 e.Handled = true;

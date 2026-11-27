@@ -1,0 +1,121 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:KK.SFPlayer.ViewModels"
+             xmlns:models="using:KK.SFPlayer.Models.Records"
+             xmlns:controls="using:KK.SFPlayer.Controls"
+             xmlns:constants="using:KK.SFPlayer.Constants"
+             x:Class="KK.SFPlayer.Views.SearchView"
+             x:DataType="vm:SearchViewModel"
+             x:CompileBindings="True">
+    <UserControl.Styles>
+        <Style Selector="Border.search-field.open">
+            <Style.Animations>
+                <Animation Duration="0:0:0.18" Easing="CubicEaseOut" FillMode="Forward">
+                    <KeyFrame Cue="0%">
+                        <Setter Property="TranslateTransform.Y" Value="-28" />
+                        <Setter Property="Opacity" Value="0" />
+                    </KeyFrame>
+                    <KeyFrame Cue="100%">
+                        <Setter Property="TranslateTransform.Y" Value="0" />
+                        <Setter Property="Opacity" Value="1" />
+                    </KeyFrame>
+                </Animation>
+            </Style.Animations>
+        </Style>
+    </UserControl.Styles>
+    <Grid Margin="14,48,14,14" RowDefinitions="38,8,*" MaxWidth="640">
+        <Border x:Name="SearchField" Width="{x:Static constants:SearchConstants.FieldWidth}" HorizontalAlignment="Center"
+                PointerEntered="OnSearchPointerEntered" PointerExited="OnSearchPointerExited" Classes="search-field" Classes.open="{Binding IsOpen}"
+                Background="{DynamicResource AppSurfaceRaisedBrush}" BorderBrush="{DynamicResource AppPrimaryHoverBrush}"
+                BorderThickness="1" CornerRadius="12" BoxShadow="0 4 18 0 #70000000">
+            <Border.RenderTransform>
+                <TranslateTransform />
+            </Border.RenderTransform>
+            <Grid ColumnDefinitions="38,*,32">
+                <Viewbox Width="16" Height="16">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M10,2 A8,8 0 1 0 10,18 A8,8 0 1 0 10,2 M16,16 L22,22"
+                              Stroke="{DynamicResource AppTextMutedBrush}" StrokeThickness="2" StrokeLineCap="Round" />
+                    </Canvas>
+                </Viewbox>
+                <TextBox x:Name="SearchInput" Grid.Column="1" MinHeight="0" Padding="0,0,12,0" FocusAdorner="{x:Null}"
+                         Background="Transparent" BorderThickness="0" VerticalContentAlignment="Center"
+                         Text="{Binding Query, Mode=TwoWay}" PlaceholderText="{x:Static constants:SearchConstants.Placeholder}"
+                         AutomationProperties.Name="{x:Static constants:SearchConstants.Placeholder}">
+                    <TextBox.Resources>
+                        <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
+                        <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
+                        <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
+                    </TextBox.Resources>
+                </TextBox>
+                <Button Grid.Column="2" Classes="icon-button" Width="24" Height="24" MinHeight="24" Padding="0"
+                        Margin="0,0,6,0" VerticalAlignment="Center" Command="{Binding ClearAndCloseCommand}"
+                        ToolTip.Tip="{x:Static constants:SearchConstants.ClearAndClose}"
+                        AutomationProperties.Name="{x:Static constants:SearchConstants.ClearAndClose}">
+                    <Viewbox Width="12" Height="12">
+                        <Canvas Width="16" Height="16">
+                            <Path Data="M3,3 L13,13 M13,3 L3,13" Stroke="{DynamicResource AppTextMutedBrush}"
+                                  StrokeThickness="1.8" StrokeLineCap="Round" />
+                        </Canvas>
+                    </Viewbox>
+                </Button>
+            </Grid>
+        </Border>
+        <Border x:Name="SearchResults" PointerEntered="OnSearchPointerEntered" PointerExited="OnSearchPointerExited" Grid.Row="2" Padding="8" VerticalAlignment="Top"
+                Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}"
+                BorderThickness="1" CornerRadius="12" BoxShadow="0 6 20 0 #80000000"
+                IsVisible="{Binding ShowResults}">
+            <Grid RowDefinitions="Auto,Auto,Auto,*">
+                <ProgressBar Height="2" Margin="4,2,4,6" IsIndeterminate="True" IsVisible="{Binding IsSearching}" />
+                <TextBlock Grid.Row="1" Margin="4" FontSize="11" Foreground="{DynamicResource AppTextMutedBrush}"
+                           Text="{Binding MembershipStatus}" IsVisible="{Binding HasMembershipStatus}" TextWrapping="Wrap" />
+                <TextBlock Grid.Row="2" Margin="4" FontSize="12" Foreground="{DynamicResource AppTextMutedBrush}"
+                           Text="{Binding Status}" IsVisible="{Binding HasStatus}" TextWrapping="Wrap" />
+                <ListBox x:Name="ResultsList" Grid.Row="3" Classes="playlist-list"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         ItemsSource="{Binding Results}">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <VirtualizingStackPanel />
+                        </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:SearchTrackViewModel">
+                            <Border Classes="track-row" Classes.current="{Binding IsCurrent}" Classes.playing="{Binding IsPlaying}"
+                                    Margin="0,2,4,2" Padding="6" Height="62" CornerRadius="8" BorderThickness="2,0,0,1"
+                                    Tapped="OnResultTapped">
+                                <Grid ColumnDefinitions="44,8,*,8,36" RowDefinitions="*,*">
+                                    <Grid Grid.RowSpan="2" Width="44" Height="44"
+                                          AttachedToVisualTree="OnArtworkAttached" DataContextChanged="OnArtworkDataContextChanged">
+                                        <Image Width="44" Height="44" Source="{Binding Artwork}" Stretch="UniformToFill" />
+                                        <controls:PlayerBrand Margin="3" IsVisible="{Binding !HasArtwork}" />
+                                        <controls:EqualizerStrip Height="8" Margin="2" VerticalAlignment="Bottom"
+                                                                 IsVisible="{Binding IsCurrent}" IsPlaying="{Binding IsPlaying}" />
+                                    </Grid>
+                                    <controls:TrimmedTextBlock Grid.Column="2" Classes="track-title" VerticalAlignment="Center"
+                                                              FontSize="12" Text="{Binding Track.DisplayName}" TextTrimming="CharacterEllipsis" />
+                                    <StackPanel Grid.Row="1" Grid.Column="2" Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasPlaylist}">
+                                        <controls:TrimmedTextBlock FontSize="10" Foreground="{DynamicResource AppTextMutedBrush}"
+                                                                  MaxWidth="180" Text="{Binding PlaylistName}" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="4" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                               FontSize="11" Foreground="{DynamicResource AppTextMutedBrush}" Text="{Binding Track.Duration}" />
+                                    <Border Grid.Column="4" Grid.Row="1" Width="16" Height="16" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                            BorderBrush="{DynamicResource AppPrimaryHoverBrush}" BorderThickness="1" CornerRadius="8"
+                                            Background="{DynamicResource AppSurfaceHoverBrush}" IsVisible="{Binding HasPlaylist}">
+                                        <Viewbox Width="9" Height="9">
+                                            <Canvas Width="12" Height="12">
+                                                <Path Data="M2,6 L5,9 L10,3" Stroke="{DynamicResource AppPrimaryHoverBrush}"
+                                                      StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" />
+                                            </Canvas>
+                                        </Viewbox>
+                                    </Border>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

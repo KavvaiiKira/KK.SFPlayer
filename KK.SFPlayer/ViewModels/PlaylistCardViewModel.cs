@@ -46,6 +46,14 @@ namespace KK.SFPlayer.ViewModels
         [ObservableProperty]
         private bool _isEmpty;
 
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(PlaybackTooltip))]
+        private bool _isCurrent;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(PlaybackTooltip))]
+        private bool _isPlaying;
+
         internal PlaylistCardViewModel(PlaylistInfo playlist, IMPlayerService player, ICommand openSpotifyCommand, CancellationToken lifetime)
         {
             _playlist = playlist;
@@ -53,6 +61,9 @@ namespace KK.SFPlayer.ViewModels
             _lifetime = lifetime;
             OpenSpotifyCommand = openSpotifyCommand;
         }
+
+        public string PlaybackTooltip => IsPlaying ? StreamingConstants.Pause :
+            IsCurrent ? StreamingConstants.Resume : PlaylistConstants.Play;
 
         public string? ImageUrl => _isVisible ? Playlist.ImageUrl : null;
 

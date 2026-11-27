@@ -21,6 +21,8 @@ namespace KK.SFPlayer.Services
 
         event EventHandler<string>? CacheWarning;
 
+        event EventHandler<string>? PlaybackWarning;
+
         PlaylistPage? GetCachedPlaylists();
 
         Task EnsurePlaylistFreshAsync(string playlistId, CancellationToken cancellationToken);
@@ -37,7 +39,7 @@ namespace KK.SFPlayer.Services
 
         Task SetRepeatAsync(int mode, CancellationToken cancellationToken);
 
-        void TogglePause();
+        void SetPaused(bool paused);
 
         void SetVolume(double volume);
 

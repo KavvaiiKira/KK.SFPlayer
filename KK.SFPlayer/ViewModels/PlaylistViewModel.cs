@@ -207,7 +207,6 @@ namespace KK.SFPlayer.ViewModels
                 }
 
                 await Playback.PlayAsync(playlist.Uri, track, SelectedSort, cancellationToken);
-                State.Status = string.Empty;
             });
         }
 

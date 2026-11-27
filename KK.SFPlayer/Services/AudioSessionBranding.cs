@@ -61,7 +61,6 @@ namespace KK.SFPlayer.Services
                     }
                     catch (COMException)
                     {
-                        // The output device or its sessions can disappear during enumeration.
                     }
                 }
             }

@@ -12,7 +12,17 @@
     let stateGeneration = 0;
     let transportQueue = Promise.resolve();
     let pendingTransports = 0;
+    let preparing = false;
+    let expectedStart;
+    let startRequestedAt = 0;
+    const startPositionTolerance = 3000;
+    const transportTimeout = 8000;
+    const transportPollInterval = 100;
+    const seekTolerance = 1500;
+    const stateWaiters = new Set();
     let closed = false;
+    let disconnected = false;
+    let transportEpoch = 0;
     let audioContext;
     let silentSource;
     const callbacks = new Map();
@@ -28,17 +38,18 @@
             silentSource.start();
             audioContext.resume().catch(() => {});
         } catch {
-            // Spotify playback remains available if idle audio initialization fails.
         }
-        send({ type: "loaded" });
+        send({ type: "loaded", protocolVersion: "3" });
     }
 
     function publishState(state) {
-        if (closed) return;
+        if (closed || disconnected || preparing) return;
+        if (expectedStart && (!matchesTrack(state, expectedStart) || state.paused || state.loading || state.position > startPositionTolerance + Date.now() - startRequestedAt)) return;
+        expectedStart = null;
         const current = state || {};
         const duration = Math.max(0, Math.floor(current.duration || 0));
         send({
-            type: "state", playing: !!state && !current.paused,
+            type: "state", playing: !!state && !current.paused && !current.loading,
             shuffle: !!current.shuffle,
             repeatMode: Number.isInteger(current.repeat_mode) ? current.repeat_mode : 0,
             position: Math.max(0, Math.min(duration, Math.floor(current.position || 0))),
@@ -54,20 +65,102 @@
     }
 
     function refreshState() {
-        if (closed || pendingTransports > 0) return Promise.resolve();
+        if (closed || disconnected || pendingTransports > 0) return Promise.resolve();
         const generation = stateGeneration;
         return player.getCurrentState().then(state => {
             if (!closed && pendingTransports === 0 && generation === stateGeneration) publishState(state);
         }).catch(() => {});
     }
 
-    function enqueueTransport(action) {
+    function matchesTrack(state, uri) {
+        const track = state?.track_window?.current_track;
+        return !!track && (track.uri === uri || track.linked_from?.uri === uri);
+    }
+
+    function observeState(state) {
+        stateGeneration++;
+        if (stateWaiters.size > 0) {
+            for (const accept of stateWaiters) accept(state);
+        } else {
+            publishState(state);
+        }
+    }
+
+    function confirmTransport(matches, action) {
+        return new Promise((resolve, reject) => {
+            let finished = false;
+            let actionCompleted = false;
+            let acceptedState;
+            let pollTimer;
+            const finish = error => {
+                if (finished) return;
+                finished = true;
+                clearTimeout(timeout);
+                clearTimeout(pollTimer);
+                stateWaiters.delete(accept);
+                if (error) reject(error); else resolve();
+            };
+            const accept = state => {
+                if (finished) return;
+                if (closed) return finish(new Error("closed"));
+                if (!state || !matches(state)) return;
+                acceptedState = state;
+                if (actionCompleted) {
+                    publishState(state);
+                    finish();
+                }
+            };
+            accept.cancel = () => finish(new Error("disconnected"));
+            const poll = async () => {
+                try { accept(await player.getCurrentState()); } catch { }
+                if (!finished) pollTimer = setTimeout(poll, transportPollInterval);
+            };
+            const timeout = setTimeout(() => finish(new Error("transport_timeout")), transportTimeout);
+            stateWaiters.add(accept);
+            Promise.resolve().then(action).then(() => {
+                actionCompleted = true;
+                if (acceptedState) accept(acceptedState);
+                if (!finished) poll();
+            }).catch(finish);
+        });
+    }
+
+    function enqueueTransport(type, data) {
+        if (preparing || expectedStart) return;
+        const epoch = transportEpoch;
         pendingTransports++;
         stateGeneration++;
         transportQueue = transportQueue.then(async () => {
-            if (!closed) await action();
-        }).catch(() => {
-            if (!closed) send({ type: "error", code: "playback_error" });
+            if (closed || epoch !== transportEpoch) return;
+            const before = await player.getCurrentState();
+            if (closed || epoch !== transportEpoch) return;
+            if (!before) throw new Error("no_local_state");
+            const uri = before.track_window?.current_track?.uri;
+            if (type === "pause" || type === "resume") {
+                const paused = type === "pause";
+                if (before.paused === paused) return;
+                await confirmTransport(state => state.paused === paused,
+                    () => paused ? player.pause() : player.resume());
+            } else if (type === "seek") {
+                if (data.trackUri && !matchesTrack(before, data.trackUri)) return;
+                const position = Math.max(0, Math.min(before.duration, Math.floor(Number(data.position) || 0)));
+                await confirmTransport(state => matchesTrack(state, uri) && Math.abs(state.position - position) < seekTolerance,
+                    () => player.seek(position));
+            } else {
+                if (before.disallows?.[type === "next" ? "skipping_next" : "skipping_prev"]) return;
+                const window = JSON.stringify(before.track_window);
+                await confirmTransport(state => !state.loading &&
+                    (!matchesTrack(state, uri) || state.position + seekTolerance < before.position || JSON.stringify(state.track_window) !== window),
+                    () => type === "next" ? player.nextTrack() : player.previousTrack());
+            }
+        }).catch(error => {
+            if (closed) return;
+            if (error.message === "transport_timeout") {
+                transportEpoch++;
+                send({ type: "error", code: "transport_timeout" });
+            } else if (!preparing && epoch === transportEpoch) {
+                send({ type: "error", code: "transport_error" });
+            }
         }).finally(() => {
             pendingTransports--;
             stateGeneration++;
@@ -84,7 +177,7 @@
         volumeQueue = volumeQueue.then(() => {
             if (!closed && revision === volumeRevision) return player.setVolume(volume);
         }).catch(() => {
-            if (!closed) send({ type: "error", code: "playback_error" });
+            if (!closed) send({ type: "error", code: "volume_error" });
         });
     }
 
@@ -101,19 +194,28 @@
             }
         });
         for (const type of ["initialization_error", "authentication_error", "account_error", "playback_error"]) {
-            player.addListener(type, () => send({ type: "error", code: type }));
+            player.addListener(type, () => {
+                if (!preparing || type !== "playback_error") send({ type: "error", code: type });
+            });
         }
         player.addListener("ready", ({ device_id }) => {
+            disconnected = false;
             clearInterval(progressTimer);
             progressTimer = setInterval(refreshState, 1000);
             send({ type: "ready", deviceId: device_id });
         });
-        player.addListener("not_ready", () => send({ type: "error", code: "not_ready" }));
-        player.addListener("player_state_changed", state => {
+        player.addListener("not_ready", () => {
+            disconnected = true;
+            transportEpoch++;
+            for (const accept of stateWaiters) accept.cancel();
+            clearInterval(progressTimer);
             stateGeneration++;
-            publishState(state);
+            send({ type: "error", code: "not_ready" });
         });
-        player.addListener("autoplay_failed", () => send({ type: "error", code: "playback_error" }));
+        player.addListener("player_state_changed", state => {
+            observeState(state);
+        });
+        player.addListener("autoplay_failed", () => send({ type: "error", code: "autoplay_failed" }));
         player.connect().then(connected => {
             if (!connected) send({ type: "error", code: "initialization_error" });
         }).catch(() => send({ type: "error", code: "initialization_error" }));
@@ -132,20 +234,32 @@
             const callback = callbacks.get(data.id);
             callbacks.delete(data.id);
             if (callback) callback(data.token);
-        } else if (data.type === "toggle" && player) {
-            enqueueTransport(() => player.togglePlay());
-        } else if (data.type === "next" && player) {
-            enqueueTransport(() => player.nextTrack());
-        } else if (data.type === "previous" && player) {
-            enqueueTransport(() => player.previousTrack());
-        } else if (data.type === "seek" && player) {
-            enqueueTransport(() => player.seek(Math.max(0, Math.floor(Number(data.position) || 0))));
+        } else if (["pause", "resume", "next", "previous", "seek"].includes(data.type) && player) {
+            enqueueTransport(data.type, data);
+        } else if (data.type === "prepare" && player) {
+            preparing = true;
+            stateGeneration++;
+            transportQueue.then(() => {
+                if (!closed) {
+                    stateGeneration++;
+                    startRequestedAt = Date.now();
+                    send({ type: "prepared", id: data.id });
+                }
+            });
+        } else if (data.type === "refresh" && player) {
+            if (!preparing) startRequestedAt = Date.now();
+            preparing = false;
+            expectedStart = data.trackUri || null;
+            stateGeneration++;
+            refreshState();
         } else if (data.type === "volume") {
             updateVolume(data.volume);
         }
     });
     window.addEventListener("pagehide", () => {
         closed = true;
+        transportEpoch++;
+        for (const accept of stateWaiters) accept.cancel();
         stateGeneration++;
         callbacks.clear();
         clearInterval(progressTimer);

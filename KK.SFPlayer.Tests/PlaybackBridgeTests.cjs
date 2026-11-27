@@ -7,7 +7,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 
 const source = fs.readFileSync(path.join(__dirname, "../KK.SFPlayer/Assets/Playback/player.js"), "utf8");
 
-function createBridge(connected = true) {
+function createBridge(connected = true, fastTimeout = false) {
     const messages = [];
     const listeners = {};
     const players = [];
@@ -49,22 +49,30 @@ function createBridge(connected = true) {
         addListener(name, callback) { this.listeners[name] = callback; }
         connect() { return Promise.resolve(connected); }
         disconnect() { this.disconnected = true; }
-        togglePlay() {
-            this.paused = !this.paused;
+        pause() { return this.setPaused(true); }
+        resume() { return this.setPaused(false); }
+        setPaused(paused) {
+            this.paused = paused;
             this.state.paused = this.paused;
-            this.listeners.player_state_changed({ paused: this.paused });
+            this.listeners.player_state_changed(this.state);
             return Promise.resolve();
         }
         setVolume(volume) { this.volume = volume; return Promise.resolve(); }
-        nextTrack() { this.nextCount++; return Promise.resolve(); }
-        previousTrack() { this.previousCount++; return Promise.resolve(); }
+        nextTrack() { this.nextCount++; return this.changeTrack("next" + this.nextCount); }
+        previousTrack() { this.previousCount++; return this.changeTrack("previous" + this.previousCount); }
+        changeTrack(id) {
+            this.state = { ...this.state, position: 0, track_window: { current_track: { uri: "spotify:track:" + id } } };
+            this.listeners.player_state_changed(this.state);
+            return Promise.resolve();
+        }
         getCurrentState() { return Promise.resolve(this.state); }
         seek(position) { this.state.position = position; return Promise.resolve(); }
     }
     vm.runInNewContext(source, {
         window, Spotify: { Player },
         setInterval: callback => { timers.add(callback); return callback; },
-        clearInterval: timer => timers.delete(timer)
+        clearInterval: timer => timers.delete(timer),
+        setTimeout: (callback, delay) => setTimeout(callback, fastTimeout && delay === 8000 ? 10 : delay), clearTimeout
     });
     return {
         window, players, messages, timers, audio,
@@ -179,11 +187,11 @@ test("pause and resume report actual player state", async () => {
     const bridge = createBridge();
     bridge.send({ type: "connect", name: "KK.SFPlayer" });
     bridge.window.onSpotifyWebPlaybackSDKReady();
-    bridge.send({ type: "toggle" });
+    bridge.send({ type: "pause" });
     await settle();
     assert.equal(bridge.messages.at(-1).type, "state");
     assert.equal(bridge.messages.at(-1).playing, false);
-    bridge.send({ type: "toggle" });
+    bridge.send({ type: "resume" });
     await settle();
     assert.equal(bridge.messages.at(-1).playing, true);
 });
@@ -263,24 +271,24 @@ test("transport commands wait for each other and stale polls cannot roll a skip 
     let finishPoll;
     player.getCurrentState = () => new Promise(resolve => { finishPoll = resolve; });
     const poll = [...bridge.timers][0]();
+    player.getCurrentState = () => Promise.resolve(player.state);
     let finishNext;
     const calls = [];
     player.nextTrack = () => {
         calls.push("next");
         return new Promise(resolve => { finishNext = resolve; });
     };
-    player.previousTrack = () => { calls.push("previous"); return Promise.resolve(); };
+    player.previousTrack = () => { calls.push("previous"); return player.changeTrack("previous"); };
     bridge.send({ type: "next" });
     bridge.send({ type: "previous" });
     await settle();
     assert.deepEqual(calls, ["next"]);
-    player.listeners.player_state_changed({
-        paused: false, position: 100, duration: 180000,
-        track_window: { current_track: { uri: "spotify:track:new" } }
-    });
+    player.state = { paused: false, position: 100, duration: 180000,
+        track_window: { current_track: { uri: "spotify:track:new" } } };
+    player.listeners.player_state_changed(player.state);
     finishPoll(player.state);
     await poll;
-    assert.equal(bridge.messages.at(-1).trackUri, "spotify:track:new");
+    assert.notEqual(bridge.messages.at(-1).trackUri, "spotify:track:one");
     finishNext();
     await settle();
     assert.deepEqual(calls, ["next", "previous"]);
@@ -373,4 +381,284 @@ test("rapid volume changes finish at the last requested level", async () => {
     await settle();
     assert.deepEqual(calls, [0.1, 0.35]);
     assert.equal(player.volume, 0.35);
+});
+
+
+test("disconnect stops polling and rejects a late state poll", async () => {
+    const bridge = createBridge();
+    bridge.send({ type: "connect", name: "KK.SFPlayer" });
+    bridge.window.onSpotifyWebPlaybackSDKReady();
+    const player = bridge.players[0];
+    player.listeners.ready({ device_id: "local-device" });
+    let finishPoll;
+    player.getCurrentState = () => new Promise(resolve => { finishPoll = resolve; });
+    const poll = [...bridge.timers][0]();
+    player.listeners.not_ready();
+    assert.equal(bridge.timers.size, 0);
+    finishPoll(player.state);
+    await poll;
+    assert.equal(bridge.messages.at(-1).code, "not_ready");
+    player.listeners.ready({ device_id: "reconnected-device" });
+    assert.equal(bridge.timers.size, 1);
+    assert.equal(bridge.messages.at(-1).deviceId, "reconnected-device");
+});
+
+test("volume and autoplay failures have their own error categories", async () => {
+    const bridge = createBridge();
+    bridge.send({ type: "connect", name: "KK.SFPlayer" });
+    bridge.window.onSpotifyWebPlaybackSDKReady();
+    const player = bridge.players[0];
+    player.setVolume = () => Promise.reject(new Error("failed"));
+    bridge.send({ type: "volume", volume: 0.1 });
+    await settle();
+    assert.equal(bridge.messages.at(-1).code, "volume_error");
+    player.listeners.autoplay_failed();
+    assert.equal(bridge.messages.at(-1).code, "autoplay_failed");
+    assert.equal(player.disconnected, false);
+});
+
+
+test("explicit refresh discards the poll started before playback was accepted", async () => {
+    const bridge = createBridge();
+    bridge.send({ type: "connect", name: "KK.SFPlayer" });
+    bridge.window.onSpotifyWebPlaybackSDKReady();
+    const player = bridge.players[0];
+    player.listeners.ready({ device_id: "local-device" });
+    let finishOld;
+    player.getCurrentState = () => new Promise(resolve => { finishOld = resolve; });
+    const oldPoll = [...bridge.timers][0]();
+    const wanted = { paused: false, track_window: { current_track: { uri: "spotify:track:selected" } } };
+    player.getCurrentState = () => Promise.resolve(wanted);
+    bridge.send({ type: "refresh" });
+    await settle();
+    finishOld(player.state);
+    await oldPoll;
+    assert.equal(bridge.messages.at(-1).trackUri, "spotify:track:selected");
+});
+
+
+test("new playback barrier drains previously queued skips before acknowledging", async () => {
+    const bridge = createBridge();
+    bridge.send({ type: "connect", name: "KK.SFPlayer" });
+    bridge.window.onSpotifyWebPlaybackSDKReady();
+    const player = bridge.players[0];
+    let release;
+    player.nextTrack = () => new Promise(resolve => { release = resolve; });
+    bridge.send({ type: "next" });
+    bridge.send({ type: "previous" });
+    await settle();
+    bridge.send({ type: "prepare", id: 7 });
+    await settle();
+    assert.equal(bridge.messages.some(message => message.type === "prepared"), false);
+    player.changeTrack("afterNext");
+    release();
+    await settle();
+    assert.equal(player.previousCount, 1);
+    const ack = bridge.messages.find(message => message.type === "prepared");
+    assert.equal(ack.id, 7);
+});
+
+test("an old failed transport does not cancel the new playback intent", async () => {
+    const bridge = createBridge();
+    bridge.send({ type: "connect", name: "KK.SFPlayer" });
+    bridge.window.onSpotifyWebPlaybackSDKReady();
+    const player = bridge.players[0];
+    let reject;
+    player.nextTrack = () => new Promise((_, fail) => { reject = fail; });
+    bridge.send({ type: "next" });
+    await settle();
+    bridge.send({ type: "prepare", id: 9 });
+    reject(new Error("old next failed"));
+    await settle();
+    assert.equal(bridge.messages.some(message => message.code === "transport_error"), false);
+    assert.equal(bridge.messages.some(message => message.type === "prepared" && message.id === 9), true);
+});
+
+
+test("page advertises the native protocol version before accepting commands", () => {
+    const bridge = createBridge();
+    assert.equal(bridge.messages[0].type, "loaded");
+    assert.equal(bridge.messages[0].protocolVersion, "3");
+});
+
+
+test("next acknowledgement waits for the actual track change before a new playlist can start", async () => {
+    const bridge = createBridge();
+    bridge.send({ type: "connect", name: "KK.SFPlayer" });
+    bridge.window.onSpotifyWebPlaybackSDKReady();
+    const player = bridge.players[0];
+    player.nextTrack = () => Promise.resolve();
+    bridge.send({ type: "next" });
+    await settle();
+    bridge.send({ type: "prepare", id: 20 });
+    await settle();
+    assert.equal(bridge.messages.some(message => message.type === "prepared"), false);
+    player.changeTrack("appliedLater");
+    await settle();
+    assert.equal(bridge.messages.some(message => message.type === "prepared" && message.id === 20), true);
+    bridge.close();
+});
+
+test("prepare hides old progress until the accepted new track actually arrives", async () => {
+    const bridge = createBridge();
+    bridge.send({ type: "connect", name: "KK.SFPlayer" });
+    bridge.window.onSpotifyWebPlaybackSDKReady();
+    const player = bridge.players[0];
+    bridge.send({ type: "prepare", id: 21 });
+    await settle();
+    const count = bridge.messages.filter(message => message.type === "state").length;
+    player.listeners.player_state_changed(player.state);
+    assert.equal(bridge.messages.filter(message => message.type === "state").length, count);
+    bridge.send({ type: "refresh", trackUri: "spotify:track:wanted" });
+    await settle();
+    assert.equal(bridge.messages.filter(message => message.type === "state").length, count);
+    player.changeTrack("wanted");
+    assert.equal(bridge.messages.at(-1).trackUri, "spotify:track:wanted");
+    bridge.close();
+});
+
+test("a pause intent never resumes a track when local paused state already changed", async () => {
+    const bridge = createBridge();
+    bridge.send({ type: "connect", name: "KK.SFPlayer" });
+    bridge.window.onSpotifyWebPlaybackSDKReady();
+    const player = bridge.players[0];
+    player.state.paused = true;
+    let resumed = false;
+    player.resume = () => { resumed = true; return Promise.resolve(); };
+    bridge.send({ type: "pause" });
+    await settle();
+    assert.equal(resumed, false);
+    assert.equal(player.state.paused, true);
+    bridge.close();
+});
+
+test("a queued seek for the old song cannot seek the song reached by Next", async () => {
+    const bridge = createBridge();
+    bridge.send({ type: "connect", name: "KK.SFPlayer" });
+    bridge.window.onSpotifyWebPlaybackSDKReady();
+    const player = bridge.players[0];
+    const oldUri = player.state.track_window.current_track.uri;
+    bridge.send({ type: "next" });
+    bridge.send({ type: "seek", trackUri: oldUri, position: 90000 });
+    await settle();
+    assert.equal(player.state.track_window.current_track.uri, "spotify:track:next1");
+    assert.equal(player.state.position, 0);
+    bridge.close();
+});
+
+test("seeking does not publish the wrong old position before SDK confirmation", async () => {
+    const bridge = createBridge();
+    bridge.send({ type: "connect", name: "KK.SFPlayer" });
+    bridge.window.onSpotifyWebPlaybackSDKReady();
+    const player = bridge.players[0];
+    player.seek = () => Promise.resolve();
+    bridge.send({ type: "seek", trackUri: "spotify:track:one", position: 90000 });
+    await settle();
+    player.listeners.player_state_changed(player.state);
+    assert.equal(bridge.messages.some(message => message.type === "state"), false);
+    player.state.position = 90000;
+    player.listeners.player_state_changed(player.state);
+    await settle();
+    assert.equal(bridge.messages.at(-1).position, 90000);
+    bridge.close();
+});
+
+test("buffering a new song is not reported as confirmed audible playback", () => {
+    const bridge = createBridge();
+    bridge.send({ type: "connect", name: "KK.SFPlayer" });
+    bridge.window.onSpotifyWebPlaybackSDKReady();
+    const player = bridge.players[0];
+    player.listeners.player_state_changed({ ...player.state, loading: true });
+    assert.equal(bridge.messages.at(-1).playing, false);
+    player.listeners.player_state_changed(player.state);
+    assert.equal(bridge.messages.at(-1).playing, true);
+    bridge.close();
+});
+
+test("disconnect cancels waiting transport confirmations and commands behind them", async () => {
+    const bridge = createBridge();
+    bridge.send({ type: "connect", name: "KK.SFPlayer" });
+    bridge.window.onSpotifyWebPlaybackSDKReady();
+    const player = bridge.players[0];
+    player.nextTrack = () => Promise.resolve();
+    bridge.send({ type: "next" });
+    bridge.send({ type: "previous" });
+    await settle();
+    player.listeners.not_ready();
+    await settle();
+    assert.equal(player.previousCount, 0);
+    bridge.close();
+});
+
+test("a shared song at an old position does not confirm restarting a queue", async () => {
+    const bridge = createBridge();
+    bridge.send({ type: "connect", name: "KK.SFPlayer" });
+    bridge.window.onSpotifyWebPlaybackSDKReady();
+    const player = bridge.players[0];
+    player.state.position = 60000;
+    bridge.send({ type: "refresh", trackUri: "spotify:track:one" });
+    await settle();
+    assert.equal(bridge.messages.some(message => message.type === "state"), false);
+    player.state.position = 0;
+    player.listeners.player_state_changed(player.state);
+    assert.equal(bridge.messages.at(-1).position, 0);
+    bridge.close();
+});
+
+
+test("an unconfirmed skip invalidates its session rather than leaking into the next playlist", async () => {
+    const bridge = createBridge(true, true);
+    bridge.send({ type: "connect", name: "KK.SFPlayer" });
+    bridge.window.onSpotifyWebPlaybackSDKReady();
+    const player = bridge.players[0];
+    player.nextTrack = () => Promise.resolve();
+    bridge.send({ type: "next" });
+    bridge.send({ type: "previous" });
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(player.previousCount, 0);
+    assert.equal(bridge.messages.some(message => message.code === "transport_timeout"), true);
+    bridge.close();
+});
+
+test("a new playlist waits for the command promise even if its state event arrived first", async () => {
+    const bridge = createBridge();
+    bridge.send({ type: "connect", name: "KK.SFPlayer" });
+    bridge.window.onSpotifyWebPlaybackSDKReady();
+    const player = bridge.players[0];
+    let finish;
+    player.nextTrack = () => {
+        player.changeTrack("earlyEvent");
+        return new Promise(resolve => { finish = resolve; });
+    };
+    bridge.send({ type: "next" });
+    await settle();
+    bridge.send({ type: "prepare", id: 25 });
+    await settle();
+    assert.equal(bridge.messages.some(message => message.type === "prepared"), false);
+    finish();
+    await settle();
+    assert.equal(bridge.messages.some(message => message.type === "prepared" && message.id === 25), true);
+    bridge.close();
+});
+
+
+test("a late confirmation poll after disconnection cannot publish an old song", async () => {
+    const bridge = createBridge();
+    bridge.send({ type: "connect", name: "KK.SFPlayer" });
+    bridge.window.onSpotifyWebPlaybackSDKReady();
+    const player = bridge.players[0];
+    let finishPoll;
+    player.nextTrack = () => {
+        player.getCurrentState = () => new Promise(resolve => { finishPoll = resolve; });
+        return Promise.resolve();
+    };
+    bridge.send({ type: "next" });
+    await settle();
+    player.listeners.not_ready();
+    await settle();
+    const count = bridge.messages.filter(message => message.type === "state").length;
+    finishPoll({ ...player.state, track_window: { current_track: { uri: "spotify:track:late" } } });
+    await settle();
+    assert.equal(bridge.messages.filter(message => message.type === "state").length, count);
+    bridge.close();
 });

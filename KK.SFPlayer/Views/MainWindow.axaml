@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:constants="using:KK.SFPlayer.Constants"
         xmlns:vm="using:KK.SFPlayer.ViewModels"
+        xmlns:models="using:KK.SFPlayer.Models.Records"
         xmlns:controls="using:KK.SFPlayer.Controls"
         xmlns:views="using:KK.SFPlayer.Views"
         x:Class="KK.SFPlayer.Views.MainWindow"
@@ -21,7 +22,7 @@
         FontFamily="{DynamicResource BrandFontFamily}"
         Foreground="{DynamicResource AppTextBrush}"
         Topmost="{Binding AlwaysOnTop}"
-        Icon="avares://KK.SFPlayer/Assets/Brand/kk-sfplayer.ico"
+        Icon="avares://KK.SFPlayer/Assets/Brand/kk-brand.ico"
         Title="{x:Static constants:ApplicationConstants.AppName}">
     <Window.KeyBindings>
         <KeyBinding Gesture="F5" Command="{Binding RefreshCommand}" />
@@ -33,7 +34,7 @@
                 CornerRadius="14">
             <Grid RowDefinitions="44,*">
                 <Border Background="{DynamicResource AppSurfaceBrush}"
-                        CornerRadius="14,14,0,0">
+                        CornerRadius="14,14,0,0" PointerMoved="OnSearchHeaderPointerMoved" PointerExited="OnSearchPointerExited">
                     <Grid ColumnDefinitions="*,Auto">
                         <Border Background="Transparent"
                                 PointerPressed="OnTitleBarPointerPressed">
@@ -119,7 +120,16 @@
                         <Border x:Name="NowPlayingArtwork" Grid.RowSpan="2" Margin="0,0,10,0"
                                 Width="{Binding #PlaybackFooter.Bounds.Height}" CornerRadius="8" ClipToBounds="True"
                                 IsVisible="{Binding Playback.HasCurrentTrack}">
-                            <controls:RemoteImage Url="{Binding Playback.ArtworkUrl}" Stretch="UniformToFill" CacheOnDisk="False" AutoRetry="True" />
+                            <Grid>
+                                <controls:RemoteImage Url="{Binding Playback.ArtworkUrl}" Stretch="UniformToFill" CacheOnDisk="False" AutoRetry="True" />
+                                <Button x:Name="AddCurrentTrackButton" Classes="icon-button" Width="24" Height="24" MinHeight="24"
+                                        Margin="4" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="12"
+                                        IsVisible="{Binding Search.CanAddCurrentTrack}" Command="{Binding Search.OpenPickerCommand}"
+                                        ToolTip.Tip="{x:Static constants:SearchConstants.Add}" AutomationProperties.Name="{x:Static constants:SearchConstants.Add}">
+                                    <PathIcon Width="12" Height="12" Data="M10,0 H14 V10 H24 V14 H14 V24 H10 V14 H0 V10 H10 Z"
+                                              Foreground="{DynamicResource AppTextBrush}" />
+                                </Button>
+                            </Grid>
                         </Border>
                         <controls:TrimmedTextBlock x:Name="NowPlayingTitle" Grid.Column="1" Margin="0,0,0,6"
                                                    Text="{Binding Playback.NowPlaying}" IsVisible="{Binding Playback.HasNowPlaying}"
@@ -158,10 +168,10 @@
                                         Command="{Binding Playback.TogglePlaybackCommand}">
                                     <Grid Width="16" Height="16">
                                         <Grid IsVisible="{Binding !Playback.IsLoading}">
-                                            <PathIcon Width="16" Height="16" IsVisible="{Binding Playback.IsPlaying}"
+                                            <PathIcon Width="16" Height="16" IsVisible="{Binding Playback.IsSessionPlaying}"
                                                       Data="M3,2 L9,2 L9,22 L3,22 Z M15,2 L21,2 L21,22 L15,22 Z"
                                                       Foreground="{DynamicResource AppTextBrush}" />
-                                            <PathIcon Width="16" Height="16" IsVisible="{Binding !Playback.IsPlaying}"
+                                            <PathIcon Width="16" Height="16" IsVisible="{Binding !Playback.IsSessionPlaying}"
                                                       Data="M5,2 L19,12 L5,22 Z"
                                                       Foreground="{DynamicResource AppTextBrush}" />
                                         </Grid>
@@ -310,6 +320,35 @@
                 </Border>
             </Grid>
         </Border>
+        <Border Width="{x:Static constants:SearchConstants.FieldWidth}" Height="16" Margin="0,42,0,0"
+                HorizontalAlignment="Center" VerticalAlignment="Top" Background="Transparent"
+                PointerEntered="OnSearchPointerEntered" PointerExited="OnSearchPointerExited" />
+        <Grid ZIndex="20" IsVisible="{Binding Search.IsOpen}">
+            <views:SearchView x:Name="SearchOverlay" DataContext="{Binding Search}" />
+        </Grid>
+        <Grid ZIndex="21" IsVisible="{Binding Search.IsPickerOpen}" Background="Transparent" PointerPressed="OnPickerBackgroundPressed">
+            <Border x:Name="PlaylistPicker" Margin="14,60,14,14" Padding="12" MaxWidth="400" MaxHeight="320"
+                    VerticalAlignment="Bottom" HorizontalAlignment="Left" CornerRadius="12"
+                    Background="{DynamicResource AppSurfaceRaisedBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1"
+                    BoxShadow="0 4 18 0 #80000000">
+                <Grid RowDefinitions="Auto,8,Auto,Auto,*">
+                    <TextBlock FontSize="14" FontWeight="SemiBold" Text="{x:Static constants:SearchConstants.ChoosePlaylist}" />
+                    <TextBlock Grid.Row="2" Text="{Binding Search.Status}" IsVisible="{Binding Search.HasStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource AppTextMutedBrush}" />
+                    <TextBlock Grid.Row="3" Text="{x:Static constants:SearchConstants.NoWritablePlaylists}" IsVisible="{Binding Search.HasNoWritablePlaylists}"
+                               FontSize="12" Foreground="{DynamicResource AppTextMutedBrush}" />
+                    <ListBox Grid.Row="4" Classes="playlist-list" ItemsSource="{Binding Search.WritablePlaylists}" IsEnabled="{Binding !Search.IsAdding}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="models:PlaylistInfo">
+                                <Border Padding="8" Background="Transparent" Tapped="OnAddPlaylistTapped">
+                                    <TextBlock FontSize="13" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                </Border>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+        </Grid>
         <Border Classes="resize-handle" Height="5" Margin="8,0" VerticalAlignment="Top" Background="Transparent" Cursor="SizeNorthSouth" Tag="North" PointerPressed="OnResizePointerPressed" />
         <Border Classes="resize-handle" Height="5" Margin="8,0" VerticalAlignment="Bottom" Background="Transparent" Cursor="SizeNorthSouth" Tag="South" PointerPressed="OnResizePointerPressed" />
         <Border Classes="resize-handle" Width="5" Margin="0,8" HorizontalAlignment="Left" Background="Transparent" Cursor="SizeWestEast" Tag="West" PointerPressed="OnResizePointerPressed" />

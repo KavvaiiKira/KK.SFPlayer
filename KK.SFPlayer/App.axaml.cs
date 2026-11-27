@@ -21,6 +21,7 @@ namespace KK.SFPlayer
                 var player = new MPlayerService(settings, playback: playback);
                 var viewModel = new MainViewModel(player, settings, new StartupService());
                 playback.PlaybackError += (_, message) => viewModel.Playback.ReportError(message);
+                playback.PlaybackWarning += (_, message) => viewModel.State.Status = message;
                 desktop.MainWindow = new MainWindow { DataContext = viewModel };
                 desktop.MainWindow.Opened += async (_, _) =>
                 {

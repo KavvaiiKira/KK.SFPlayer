@@ -8,6 +8,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Media.Imaging;
+using Avalonia.Media;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Threading;
@@ -53,6 +55,7 @@ namespace KK.SFPlayer.Tests
         private static void RunLayoutScenario()
         {
             AppBuilder.Configure<App>().UseHeadless(new AvaloniaHeadlessPlatformOptions()).SetupWithoutStarting();
+            WebPlaybackErrorAssertions.VerifyOnUiThread();
             var directory = Path.Combine(Path.GetTempPath(), "KK.SFPlayer.LayoutTests", Guid.NewGuid().ToString("N"));
             var store = new SettingsStore(directory);
             store.Save(new AppSettings { ClientId = "0123456789abcdef0123456789abcdef" });
@@ -86,8 +89,8 @@ namespace KK.SFPlayer.Tests
                 Layout(window);
                 Assert.True(loader.IsVisible);
                 Assert.False(initialPlaybackButton.IsEffectivelyEnabled);
-                player.TogglePause();
-                player.TogglePause();
+                player.SetPaused(true);
+                player.SetPaused(false);
                 player.PublishProgress(new PlaybackProgress(0, 180000, true, "spotify:track:0", viewModel.Library.Playlists[0].Uri));
                 var startup = viewModel.Playback.TogglePlaybackCommand.ExecutionTask!;
                 using (var startupTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
@@ -126,7 +129,11 @@ namespace KK.SFPlayer.Tests
                 window.MouseMove(coverPoint);
                 Assert.Equal(1, play.Opacity);
                 Click(window, coverPoint);
-                Assert.Single(player.Played);
+                Assert.Empty(player.Played);
+                Assert.False(viewModel.Playback.IsPlaying);
+                Click(window, coverPoint);
+                Assert.True(viewModel.Playback.IsPlaying);
+                Assert.Empty(player.Played);
                 Assert.Null(viewModel.Playlist.SelectedPlaylist);
                 var playbackButton = window.FindControl<Button>("PlaybackButton")!;
                 var volumeSlider = window.FindControl<Slider>("VolumeSlider")!;
@@ -314,11 +321,11 @@ namespace KK.SFPlayer.Tests
                 var durationRight = durationLabel.TranslatePoint(new Point(durationLabel.Bounds.Width, 0), tracksList)!.Value.X;
                 Assert.True(durationRight <= tracksList.Bounds.Width - 22);
                 Assert.Equal(1, currentRow.GetVisualDescendants().OfType<Grid>().Single(icon => icon.Classes.Contains("playing-indicator")).Opacity);
-                player.TogglePause();
+                player.SetPaused(true);
                 Assert.Contains("current", currentRow.Classes);
                 Assert.DoesNotContain("playing", currentRow.Classes);
                 Assert.Equal(1, currentRow.GetVisualDescendants().OfType<PathIcon>().Single(icon => icon.Classes.Contains("paused-indicator")).Opacity);
-                player.TogglePause();
+                player.SetPaused(false);
                 viewModel.Playback.NextTrackCommand.Execute(null);
                 player.PublishProgress(new PlaybackProgress(0, 180000, true, "spotify:track:2", playlistUri));
                 Assert.DoesNotContain("current", currentRow.Classes);
@@ -422,6 +429,121 @@ namespace KK.SFPlayer.Tests
                 Assert.Equal(1280, window.MaxWidth);
                 Assert.Equal(720, window.MaxHeight);
                 Assert.Equal(8, window.GetVisualDescendants().OfType<Border>().Count(border => border.Classes.Contains("resize-handle")));
+                window.MouseMove(new Point(20, 20));
+                Layout(window);
+                Assert.False(viewModel.Search.IsOpen);
+                window.MouseMove(new Point(450, 20));
+                Layout(window);
+                Assert.False(viewModel.Search.IsOpen);
+                window.MouseMove(new Point(235, 20));
+                Layout(window);
+                Assert.True(viewModel.Search.IsOpen);
+                window.MouseMove(new Point(235, 48));
+                Layout(window);
+                Assert.True(viewModel.Search.IsOpen);
+                Assert.False(viewModel.RefreshCommand.CanExecute(null));
+                viewModel.Search.Query = "track";
+                using (var searchTimeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(450)))
+                {
+                    Dispatcher.UIThread.MainLoop(searchTimeout.Token);
+                }
+                Layout(window);
+                var searchOverlay = window.FindControl<SearchView>("SearchOverlay")!;
+                var searchField = searchOverlay.FindControl<Border>("SearchField")!;
+                var searchResults = searchOverlay.FindControl<Border>("SearchResults")!;
+                var resultsList = searchOverlay.FindControl<ListBox>("ResultsList")!;
+                Assert.Equal(10, viewModel.Search.Results.Count);
+                Assert.True(searchResults.Bounds.Height <= window.Bounds.Height - 100);
+                Assert.True(searchResults.TranslatePoint(default, window)!.Value.Y >
+                    searchField.TranslatePoint(default, window)!.Value.Y + searchField.Bounds.Height);
+                var resultScroll = resultsList.GetVisualDescendants().OfType<ScrollViewer>().First();
+                Assert.True(resultScroll.Extent.Height > resultScroll.Viewport.Height);
+                Assert.Empty(resultsList.GetVisualDescendants().OfType<RemoteImage>());
+                var cachedSearchResult = viewModel.Search.Results[0];
+                var cachedSearchArtwork = new WriteableBitmap(new PixelSize(1, 1), new Vector(96, 96));
+                cachedSearchResult.Artwork = cachedSearchArtwork;
+                resultScroll.Offset = new Vector(0, resultScroll.Extent.Height);
+                Layout(window);
+                resultScroll.Offset = default;
+                Layout(window);
+                Assert.Same(cachedSearchArtwork, viewModel.Search.Results[0].Artwork);
+                var resultRow = resultsList.GetVisualDescendants().OfType<Border>().First(border => border.Classes.Contains("track-row"));
+                Click(window, resultRow.TranslatePoint(new Point(70, 20), window)!.Value);
+                Layout(window);
+                Assert.True(viewModel.Search.IsOpen);
+                Assert.True(viewModel.Search.Results[0].IsCurrent);
+                Assert.Equal("spotify:playlist:0", viewModel.Playback.CurrentPlaylistUri);
+                Assert.True(viewModel.Library.PlaylistCards.First(card => card.Playlist.Id == "0").IsCurrent);
+                Assert.True(viewModel.Library.PlaylistCards.First(card => card.Playlist.Id == "0").IsPlaying);
+                var strip = resultsList.GetVisualDescendants().OfType<EqualizerStrip>().First(item => item.IsVisible);
+                var bars = strip.FindControl<Grid>("Bars")!;
+                Assert.True(strip.IsPlaying);
+                var playedCount = player.Played.Count;
+                viewModel.Library.PlayCardCommand.Execute(viewModel.Library.Playlists.First(playlist => playlist.Id == "0"));
+                Assert.False(viewModel.Playback.IsPlaying);
+                Assert.False(viewModel.Library.PlaylistCards.First(card => card.Playlist.Id == "0").IsPlaying);
+                Assert.All(bars.Children, bar => Assert.Equal(0.03, ((ScaleTransform)bar.RenderTransform!).ScaleY));
+                viewModel.Library.PlayCardCommand.Execute(viewModel.Library.Playlists.First(playlist => playlist.Id == "0"));
+                Assert.True(viewModel.Playback.IsPlaying);
+                Assert.Equal(playedCount, player.Played.Count);
+                Click(window, new Point(12, 430));
+                Layout(window);
+                Assert.False(viewModel.Search.IsOpen);
+                Assert.Equal("track", viewModel.Search.Query);
+                window.MouseMove(new Point(235, 48));
+                Layout(window);
+                Assert.True(viewModel.Search.IsOpen);
+                var searchInput = searchOverlay.FindControl<TextBox>("SearchInput")!;
+                Assert.False(searchInput.IsKeyboardFocusWithin);
+                Assert.Same(cachedSearchResult, viewModel.Search.Results[0]);
+                Assert.Same(cachedSearchArtwork, viewModel.Search.Results[0].Artwork);
+                Assert.Equal(300, searchField.Bounds.Width);
+                window.MouseMove(new Point(12, 300));
+                using (var hideTimeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(350)))
+                {
+                    Dispatcher.UIThread.MainLoop(hideTimeout.Token);
+                }
+                Layout(window);
+                Assert.False(viewModel.Search.IsOpen);
+                window.MouseMove(new Point(235, 48));
+                Layout(window);
+                Click(window, searchInput.TranslatePoint(new Point(40, 18), window)!.Value);
+                Layout(window);
+                Assert.True(searchInput.IsKeyboardFocusWithin);
+                Assert.Equal(0, Math.Min(searchInput.SelectionStart, searchInput.SelectionEnd));
+                Assert.Equal(viewModel.Search.Query.Length, Math.Max(searchInput.SelectionStart, searchInput.SelectionEnd));
+                window.MouseMove(new Point(12, 300));
+                using (var hideTimeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(350)))
+                {
+                    Dispatcher.UIThread.MainLoop(hideTimeout.Token);
+                }
+                Assert.True(viewModel.Search.IsOpen);
+                Click(window, new Point(12, 430));
+                Layout(window);
+                Assert.False(viewModel.Search.IsOpen);
+                Assert.True(viewModel.RefreshCommand.CanExecute(null));
+                var standalone = new SearchTrackViewModel(new TrackInfo("spotify:track:outside", "Outside", "Artist", "3:00", null, 0, 180000));
+                viewModel.Search.Open();
+                viewModel.Search.PlayResultCommand.Execute(standalone);
+                using (var playbackTimeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(250)))
+                {
+                    Dispatcher.UIThread.MainLoop(playbackTimeout.Token);
+                }
+                viewModel.Search.Close();
+                Layout(window);
+                Assert.True(viewModel.Search.CanAddCurrentTrack);
+                var addButton = window.FindControl<Button>("AddCurrentTrackButton")!;
+                Assert.True(addButton.IsEffectivelyVisible);
+                Click(window, addButton.TranslatePoint(new Point(12, 12), window)!.Value);
+                Layout(window);
+                Assert.True(viewModel.Search.IsPickerOpen);
+                Assert.Single(viewModel.Search.WritablePlaylists);
+                var picker = window.FindControl<Border>("PlaylistPicker")!;
+                Assert.InRange(picker.Bounds.Height, 40, 320);
+                Click(window, new Point(450, 100));
+                Layout(window);
+                Assert.False(viewModel.Search.IsPickerOpen);
+
                 window.Width = 1280;
                 window.Height = 720;
                 Layout(window, 1280, 720);
@@ -458,7 +580,7 @@ namespace KK.SFPlayer.Tests
             window.MouseUp(point, MouseButton.Left);
         }
 
-        private sealed class PreviewPlayer : IMPlayerService
+        private sealed class PreviewPlayer : IMPlayerService, ITrackSearchService
         {
             public event EventHandler<bool>? PreparationChanged;
 
@@ -468,6 +590,7 @@ namespace KK.SFPlayer.Tests
 
             public event EventHandler<string>? PlaylistChanged { add { } remove { } }
             public event EventHandler<string>? CacheWarning { add { } remove { } }
+            public event EventHandler<string>? PlaybackWarning { add { } remove { } }
             public PlaylistPage? GetCachedPlaylists() => null;
             public Task EnsurePlaylistFreshAsync(string playlistId, CancellationToken cancellationToken) => Task.CompletedTask;
             public List<string> VersionChecks { get; } = [];
@@ -536,9 +659,9 @@ namespace KK.SFPlayer.Tests
 
             public double Volume { get; private set; } = 0.1;
 
-            public void TogglePause()
+            public void SetPaused(bool paused)
             {
-                _playing = !_playing;
+                _playing = !paused;
                 PlayingChanged?.Invoke(this, _playing);
             }
 
@@ -611,6 +734,22 @@ namespace KK.SFPlayer.Tests
                     Enumerable.Range(0, 5).Select(index => new TrackInfo($"spotify:track:{index}", $"Track {index}", "Artist", "3:00", null, index)).ToArray(),
                     string.Empty));
             }
+
+            public Task<SearchPage> SearchTracksAsync(string query, int offset, CancellationToken cancellationToken) =>
+                Task.FromResult(new SearchPage(Enumerable.Range(offset, 10)
+                    .Select(index => new TrackInfo($"spotify:track:{index}", $"Track {index}", "Artist", "3:00", null, index, 180000)).ToArray(), offset + 10, offset == 0));
+
+            public Task<IReadOnlyList<PlaylistInfo>> GetSearchPlaylistsAsync(CancellationToken cancellationToken) =>
+                Task.FromResult<IReadOnlyList<PlaylistInfo>>([new PlaylistInfo("0", "spotify:playlist:0", "Playlist 0", "Owner", null, "v1", true)]);
+
+            public Task<IReadOnlyList<TrackInfo>> GetSearchPlaylistTracksAsync(PlaylistInfo playlist, CancellationToken cancellationToken) =>
+                Task.FromResult<IReadOnlyList<TrackInfo>>(Enumerable.Range(0, 5)
+                    .Select(index => new TrackInfo($"spotify:track:{index}", $"Track {index}", "Artist", "3:00", null, index, 180000)).ToArray());
+
+            public Task PlayTrackAsync(TrackInfo track, CancellationToken cancellationToken) =>
+                PlayAsync(null!, 0, cancellationToken, track.Uri);
+
+            public Task AddTrackAsync(PlaylistInfo playlist, string trackUri, CancellationToken cancellationToken) => Task.CompletedTask;
 
             public void Dispose() { }
         }

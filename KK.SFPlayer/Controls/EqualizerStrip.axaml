@@ -1,0 +1,55 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="KK.SFPlayer.Controls.EqualizerStrip"
+             IsHitTestVisible="False">
+    <Grid x:Name="Bars" ColumnDefinitions="*,*,*,*,*,*,*,*,*,*,*,*">
+        <Border Grid.Column="0" Margin="1,0" CornerRadius="1"
+                Background="{DynamicResource AppPrimaryHoverBrush}" RenderTransformOrigin="50%,100%">
+            <Border.RenderTransform><ScaleTransform ScaleY="0.03" /></Border.RenderTransform>
+        </Border>
+        <Border Grid.Column="1" Margin="1,0" CornerRadius="1"
+                Background="{DynamicResource AppPrimaryHoverBrush}" RenderTransformOrigin="50%,100%">
+            <Border.RenderTransform><ScaleTransform ScaleY="0.03" /></Border.RenderTransform>
+        </Border>
+        <Border Grid.Column="2" Margin="1,0" CornerRadius="1"
+                Background="{DynamicResource AppPrimaryHoverBrush}" RenderTransformOrigin="50%,100%">
+            <Border.RenderTransform><ScaleTransform ScaleY="0.03" /></Border.RenderTransform>
+        </Border>
+        <Border Grid.Column="3" Margin="1,0" CornerRadius="1"
+                Background="{DynamicResource AppPrimaryHoverBrush}" RenderTransformOrigin="50%,100%">
+            <Border.RenderTransform><ScaleTransform ScaleY="0.03" /></Border.RenderTransform>
+        </Border>
+        <Border Grid.Column="4" Margin="1,0" CornerRadius="1"
+                Background="{DynamicResource AppPrimaryHoverBrush}" RenderTransformOrigin="50%,100%">
+            <Border.RenderTransform><ScaleTransform ScaleY="0.03" /></Border.RenderTransform>
+        </Border>
+        <Border Grid.Column="5" Margin="1,0" CornerRadius="1"
+                Background="{DynamicResource AppPrimaryHoverBrush}" RenderTransformOrigin="50%,100%">
+            <Border.RenderTransform><ScaleTransform ScaleY="0.03" /></Border.RenderTransform>
+        </Border>
+        <Border Grid.Column="6" Margin="1,0" CornerRadius="1"
+                Background="{DynamicResource AppPrimaryHoverBrush}" RenderTransformOrigin="50%,100%">
+            <Border.RenderTransform><ScaleTransform ScaleY="0.03" /></Border.RenderTransform>
+        </Border>
+        <Border Grid.Column="7" Margin="1,0" CornerRadius="1"
+                Background="{DynamicResource AppPrimaryHoverBrush}" RenderTransformOrigin="50%,100%">
+            <Border.RenderTransform><ScaleTransform ScaleY="0.03" /></Border.RenderTransform>
+        </Border>
+        <Border Grid.Column="8" Margin="1,0" CornerRadius="1"
+                Background="{DynamicResource AppPrimaryHoverBrush}" RenderTransformOrigin="50%,100%">
+            <Border.RenderTransform><ScaleTransform ScaleY="0.03" /></Border.RenderTransform>
+        </Border>
+        <Border Grid.Column="9" Margin="1,0" CornerRadius="1"
+                Background="{DynamicResource AppPrimaryHoverBrush}" RenderTransformOrigin="50%,100%">
+            <Border.RenderTransform><ScaleTransform ScaleY="0.03" /></Border.RenderTransform>
+        </Border>
+        <Border Grid.Column="10" Margin="1,0" CornerRadius="1"
+                Background="{DynamicResource AppPrimaryHoverBrush}" RenderTransformOrigin="50%,100%">
+            <Border.RenderTransform><ScaleTransform ScaleY="0.03" /></Border.RenderTransform>
+        </Border>
+        <Border Grid.Column="11" Margin="1,0" CornerRadius="1"
+                Background="{DynamicResource AppPrimaryHoverBrush}" RenderTransformOrigin="50%,100%">
+            <Border.RenderTransform><ScaleTransform ScaleY="0.03" /></Border.RenderTransform>
+        </Border>
+    </Grid>
+</UserControl>

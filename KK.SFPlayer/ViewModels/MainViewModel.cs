@@ -56,6 +56,8 @@ namespace KK.SFPlayer.ViewModels
                 GetPlaylistSort,
                 SavePlaylistSort);
             Playlist = new PlaylistViewModel(player, State, Library, Playback);
+            Search = new SearchViewModel(player, State, Playback, Library);
+            Search.PropertyChanged += OnSearchChanged;
             Settings = new SettingsViewModel(SaveSettings, CloseSettings);
             State.PropertyChanged += OnStateChanged;
             State.AuthorizationLost += OnAuthorizationLost;
@@ -64,6 +66,8 @@ namespace KK.SFPlayer.ViewModels
         }
 
         public SettingsViewModel Settings { get; }
+
+        public SearchViewModel Search { get; }
 
         public bool HasClientId => !string.IsNullOrWhiteSpace(ClientId);
 
@@ -89,7 +93,7 @@ namespace KK.SFPlayer.ViewModels
 
         private bool CanEdit => State.CanEdit;
 
-        private bool CanUsePlayer => State.CanUsePlayer;
+        private bool CanUsePlayer => State.CanUsePlayer && !Search.IsOpen && !Search.IsPickerOpen;
 
         public async Task InitializeAsync()
         {
@@ -143,6 +147,8 @@ namespace KK.SFPlayer.ViewModels
             State.AuthorizationLost -= OnAuthorizationLost;
             Playlist.PropertyChanged -= OnPlaylistChanged;
             _player.CacheWarning -= OnCacheWarning;
+            Search.PropertyChanged -= OnSearchChanged;
+            Search.Dispose();
             Playlist.Dispose();
             Library.Dispose();
             Playback.Dispose();
@@ -279,7 +285,7 @@ namespace KK.SFPlayer.ViewModels
 
         private async Task DisposePlayerAsync()
         {
-            await Task.WhenAll(State.Completion, Library.Completion, Playback.Completion).ConfigureAwait(false);
+            await Task.WhenAll(State.Completion, Library.Completion, Playback.Completion, Search.Completion).ConfigureAwait(false);
             _player.Dispose();
         }
 
@@ -352,6 +358,14 @@ namespace KK.SFPlayer.ViewModels
             RefreshCommand.NotifyCanExecuteChanged();
         }
 
+        private void OnSearchChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName is nameof(SearchViewModel.IsOpen) or nameof(SearchViewModel.IsPickerOpen))
+            {
+                RefreshCommand.NotifyCanExecuteChanged();
+            }
+        }
+
         private void OnPlaylistChanged(object? sender, PropertyChangedEventArgs e)
         {
             if (e.PropertyName == nameof(PlaylistViewModel.SelectedPlaylist))
@@ -370,7 +384,6 @@ namespace KK.SFPlayer.ViewModels
             }
             catch
             {
-                // Keep the original authorization error visible if token cleanup fails.
             }
             State.IsConnected = false;
             Playlist.Close();

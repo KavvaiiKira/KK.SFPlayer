@@ -21,8 +21,12 @@ namespace KK.SFPlayer.ViewModels
         private string? _artworkUrl;
 
         private string? _seekTrackUri;
+        private string? _seekPlaylistUri;
+        private string? _startWarning;
+        private bool _reportedPlaying;
         private TaskCompletionSource? _playbackReady;
-        private string? _requestedTrackUri;
+        private PlaybackStartConfirmation? _startConfirmation;
+        private CancellationTokenSource? _startCancellation;
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(IsLoading))]
@@ -63,6 +67,7 @@ namespace KK.SFPlayer.ViewModels
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(PlaybackTooltip))]
+        [NotifyPropertyChangedFor(nameof(IsSessionPlaying))]
         private bool _isPlaying;
 
         [ObservableProperty]
@@ -86,6 +91,11 @@ namespace KK.SFPlayer.ViewModels
         private int _repeatMode;
 
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(PlaybackTooltip))]
+        [NotifyPropertyChangedFor(nameof(IsSessionPlaying))]
+        private bool _hasStartedPlayback;
+
+        [ObservableProperty]
         private bool _isChangingMode;
 
         private readonly Func<Task> _startPlayback;
@@ -105,6 +115,7 @@ namespace KK.SFPlayer.ViewModels
             _player.PlayingChanged += OnPlayingChanged;
             _player.ModesChanged += OnModesChanged;
             _player.ProgressChanged += OnProgressChanged;
+            _player.PlaybackWarning += OnPlaybackWarning;
             State.PropertyChanged += OnStateChanged;
         }
 
@@ -141,12 +152,16 @@ namespace KK.SFPlayer.ViewModels
 
         public bool IsLoading => IsPreparing || IsStarting || (State.IsConnected && State.IsBusy && !HasPlayback);
 
-        public bool CanUseTransport => State.IsConnected && HasPlayback && !IsStarting;
+        public bool CanUseTransport => State.IsConnected && HasStartedPlayback && HasPlayback && !IsStarting;
+
+        public bool IsSessionPlaying => HasStartedPlayback && IsPlaying;
+
+        public bool CanResumePlaylist(string playlistUri) => HasStartedPlayback && HasPlayback && !IsStarting && CurrentPlaylistUri == playlistUri;
 
         public bool CanChangeModes => CanUseTransport;
 
         public string PlaybackTooltip => IsLoading ? StreamingConstants.Loading :
-            IsPlaying ? StreamingConstants.Pause :
+            !HasStartedPlayback ? StreamingConstants.Play : IsPlaying ? StreamingConstants.Pause :
             HasPlayback ? StreamingConstants.Resume : StreamingConstants.Play;
 
         public PlayerUiState State { get; }
@@ -168,6 +183,7 @@ namespace KK.SFPlayer.ViewModels
             {
                 IsSeeking = true;
                 _seekTrackUri = _progress.TrackUri;
+                _seekPlaylistUri = _progress.ContextUri;
             }
         }
 
@@ -179,31 +195,55 @@ namespace KK.SFPlayer.ViewModels
             }
 
             IsSeeking = false;
-            if (CanSeek && _seekTrackUri == _progress.TrackUri)
+            if (CanSeek && _seekTrackUri == _progress.TrackUri &&
+                (_seekPlaylistUri is null || _progress.ContextUri is null || _seekPlaylistUri == _progress.ContextUri))
             {
                 var position = (int)Math.Clamp(PositionMs, 0, DurationMs);
                 SendTransport(() => _player.Seek(position));
             }
         }
 
-        public async Task PlayAsync(string playlistUri, TrackInfo track, int sort, CancellationToken cancellationToken)
+        public async Task PlayAsync(string? playlistUri, TrackInfo track, int sort, CancellationToken cancellationToken)
         {
+            IsSeeking = false;
+            _seekTrackUri = null;
+            _seekPlaylistUri = null;
+            _startWarning = null;
             IsStarting = true;
+            _reportedPlaying = false;
             IsPlaying = false;
-            _requestedTrackUri = track.Uri;
+            _startConfirmation = new PlaybackStartConfirmation(playlistUri, track.Uri);
             OnProgressChanged(this, new PlaybackProgress(0, track.DurationMs, false, track.Uri, playlistUri, track.Name, track.Artists, ArtworkUrl: track.ImageUrl));
             var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _playbackReady = ready;
+            using var start = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            _startCancellation = start;
+            var entered = false;
             try
             {
-                await _player.PlayAsync(playlistUri, track.Position, cancellationToken, track.Uri, sort);
+                await _modeGate.WaitAsync(start.Token);
+                entered = true;
+                if (playlistUri is null && _player is ITrackSearchService search)
+                {
+                    await search.PlayTrackAsync(track, start.Token);
+                }
+                else
+                {
+                    await _player.PlayAsync(playlistUri!, track.Position, start.Token, track.Uri, sort);
+                }
                 if (_pendingModes is not null)
                 {
                     _modeConfirmationDeadline = DateTime.UtcNow.AddSeconds(StreamingConstants.ModeConfirmationTimeoutSeconds);
                 }
                 HasPlayback = true;
                 await ready.Task.WaitAsync(TimeSpan.FromSeconds(StreamingConstants.ConnectionTimeoutSeconds), cancellationToken);
-                State.Status = string.Empty;
+                HasStartedPlayback = true;
+                State.Status = _startWarning ?? string.Empty;
+            }
+            catch (OperationCanceledException) when (ready.Task.IsFaulted)
+            {
+                await ready.Task;
+                throw;
             }
             catch (TimeoutException exception)
             {
@@ -212,10 +252,16 @@ namespace KK.SFPlayer.ViewModels
             finally
             {
                 _playbackReady = null;
-                _requestedTrackUri = null;
+                _startCancellation = null;
+                _startConfirmation = null;
+                if (entered)
+                {
+                    _modeGate.Release();
+                }
                 IsStarting = false;
                 if (!ready.Task.IsCompletedSuccessfully)
                 {
+                    HasStartedPlayback = false;
                     HasPlayback = false;
                     IsPlaying = false;
                     OnProgressChanged(this, new PlaybackProgress(0, 0, false, null));
@@ -236,6 +282,7 @@ namespace KK.SFPlayer.ViewModels
         {
             State.Status = message;
             _playbackReady?.TrySetException(new InvalidOperationException(message));
+            _startCancellation?.Cancel();
         }
 
         public void RefreshCommands()
@@ -247,12 +294,26 @@ namespace KK.SFPlayer.ViewModels
         public void Dispose()
         {
             _playbackReady?.TrySetCanceled();
+            _startCancellation?.Cancel();
             _player.PreparationChanged -= OnPreparationChanged;
             _player.PlayingChanged -= OnPlayingChanged;
             _player.ModesChanged -= OnModesChanged;
             _player.ProgressChanged -= OnProgressChanged;
+            _player.PlaybackWarning -= OnPlaybackWarning;
             State.PropertyChanged -= OnStateChanged;
             _ = DisposeGateAsync();
+        }
+
+        private void OnPlaybackWarning(object? sender, string message)
+        {
+            if (IsStarting)
+            {
+                _startWarning = message;
+            }
+            else
+            {
+                State.Status = message;
+            }
         }
 
         private static string FormatTrackTime(double milliseconds)
@@ -263,18 +324,19 @@ namespace KK.SFPlayer.ViewModels
 
         private void OnProgressChanged(object? sender, PlaybackProgress progress)
         {
-            if (IsStarting && _requestedTrackUri is { } requested &&
-                progress.TrackUri != requested && progress.OriginalTrackUri != requested)
+            if (IsStarting && _startConfirmation is { } confirmation && !confirmation.Matches(progress))
             {
                 return;
             }
 
+            IsPlaying = progress.TrackUri is not null && _reportedPlaying;
             if (IsStarting && IsPlaying)
             {
                 _playbackReady?.TrySetResult();
             }
 
-            if (IsSeeking && _seekTrackUri != progress.TrackUri)
+            if (IsSeeking && (_seekTrackUri != progress.TrackUri ||
+                (_seekPlaylistUri is not null && progress.ContextUri is not null && _seekPlaylistUri != progress.ContextUri)))
             {
                 IsSeeking = false;
             }
@@ -310,6 +372,8 @@ namespace KK.SFPlayer.ViewModels
         partial void OnHasPlaybackChanged(bool value) => UpdateTransportCommands();
 
         partial void OnIsStartingChanged(bool value) => RefreshCommands();
+
+        partial void OnHasStartedPlaybackChanged(bool value) => RefreshCommands();
 
         partial void OnIsPreparingChanged(bool value) => RefreshCommands();
 
@@ -475,8 +539,12 @@ namespace KK.SFPlayer.ViewModels
 
         private void OnPlayingChanged(object? sender, bool playing)
         {
-            IsPlaying = playing;
-            HasPlayback = playing || _progress.TrackUri is not null;
+            _reportedPlaying = playing;
+            if (!IsStarting)
+            {
+                IsPlaying = playing;
+                HasPlayback = playing || _progress.TrackUri is not null;
+            }
         }
 
         private async Task DisposeGateAsync()
@@ -494,11 +562,13 @@ namespace KK.SFPlayer.ViewModels
             if (e.PropertyName == nameof(PlayerUiState.IsConnected) && !State.IsConnected)
             {
                 _playbackReady?.TrySetException(new InvalidOperationException(AuthenticationConstants.NotConnected));
-                _requestedTrackUri = null;
+                _startCancellation?.Cancel();
+                _startConfirmation = null;
                 IsPreparing = false;
                 _pendingModes = null;
                 _appliedModes = new PlaybackModes(false, 0);
                 _modeRevision++;
+                HasStartedPlayback = false;
                 HasPlayback = false;
                 IsPlaying = false;
                 ShuffleEnabled = false;
@@ -511,13 +581,13 @@ namespace KK.SFPlayer.ViewModels
         [RelayCommand(CanExecute = nameof(CanTogglePlayback))]
         private async Task TogglePlaybackAsync()
         {
-            if (!HasPlayback)
+            if (!HasPlayback || !HasStartedPlayback)
             {
                 await _startPlayback();
                 return;
             }
 
-            SendTransport(_player.TogglePause);
+            SendTransport(() => _player.SetPaused(IsPlaying));
         }
     }
 }
