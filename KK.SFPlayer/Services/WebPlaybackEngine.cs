@@ -22,6 +22,7 @@ namespace KK.SFPlayer.Services
         private CoreWebView2Environment? _environment;
         private readonly DispatcherTimer _brandingTimer = new() { Interval = TimeSpan.FromSeconds(AudioSessionConstants.RefreshIntervalSeconds) };
         private bool _isBranding;
+        private AudioSessionBrandingMonitor? _brandingMonitor;
         private bool _resetRequired;
         private bool _isDeviceReady;
         private CancellationTokenSource? _session;
@@ -239,7 +240,12 @@ namespace KK.SFPlayer.Services
             {
                 var processIds = GetPlaybackProcessIds();
                 var cancellationToken = session.Token;
-                await Task.Run(() => AudioSessionBranding.Apply(processIds, ApplicationConstants.AppName, AudioSessionBranding.IconLocation, cancellationToken), cancellationToken);
+                var monitor = _brandingMonitor;
+                await Task.Run(() =>
+                {
+                    monitor?.RefreshDevices();
+                    AudioSessionBranding.Apply(processIds, ApplicationConstants.AppName, AudioSessionBranding.IconLocation, cancellationToken);
+                }, cancellationToken);
             }
             catch (OperationCanceledException) when (session.IsCancellationRequested)
             {
@@ -304,6 +310,10 @@ namespace KK.SFPlayer.Services
                 controller.Bounds = new Rectangle(0, 0, 1, 1);
                 controller.IsVisible = true;
                 var browser = controller.CoreWebView2;
+                var brandingMonitor = new AudioSessionBrandingMonitor((int)browser.BrowserProcessId);
+                _brandingMonitor = brandingMonitor;
+                await Task.Run(brandingMonitor.RefreshDevices, timeout.Token);
+                timeout.Token.ThrowIfCancellationRequested();
                 browser.Settings.AreDevToolsEnabled = false;
                 browser.Settings.AreDefaultContextMenusEnabled = false;
                 browser.Settings.AreHostObjectsAllowed = false;
@@ -358,6 +368,8 @@ namespace KK.SFPlayer.Services
                     if (ReferenceEquals(_pageReady, ready))
                     {
                         _brandingTimer.Stop();
+                        _brandingMonitor?.Dispose();
+                        _brandingMonitor = null;
                         _environment = null;
                     }
 
@@ -500,6 +512,8 @@ namespace KK.SFPlayer.Services
             _isDeviceReady = false;
             _trackUri = null;
             _brandingTimer.Stop();
+            _brandingMonitor?.Dispose();
+            _brandingMonitor = null;
             _environment = null;
             _session?.Cancel();
             _session?.Dispose();

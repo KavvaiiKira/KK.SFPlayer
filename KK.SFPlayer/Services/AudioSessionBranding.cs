@@ -41,21 +41,7 @@ namespace KK.SFPlayer.Services
                                 continue;
                             }
 
-                            if (session.DisplayName != name)
-                            {
-                                session.DisplayName = name;
-                            }
-
-                            if (session.IconPath != iconPath)
-                            {
-                                session.IconPath = iconPath;
-                            }
-
-                            if (session.GetGroupingParam() != AudioSessionConstants.GroupId)
-                            {
-                                session.SetGroupingParam(AudioSessionConstants.GroupId, Guid.Empty);
-                            }
-
+                            Apply(session, name, iconPath);
                             count++;
                         }
                     }
@@ -66,6 +52,29 @@ namespace KK.SFPlayer.Services
             }
 
             return count;
+        }
+
+        public static void Apply(AudioSessionControl session, string name, string iconPath)
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                return;
+            }
+
+            if (session.IconPath != iconPath)
+            {
+                session.IconPath = iconPath;
+            }
+
+            if (session.DisplayName != name)
+            {
+                session.DisplayName = name;
+            }
+
+            if (session.GetGroupingParam() != AudioSessionConstants.GroupId)
+            {
+                session.SetGroupingParam(AudioSessionConstants.GroupId, Guid.Empty);
+            }
         }
     }
 }

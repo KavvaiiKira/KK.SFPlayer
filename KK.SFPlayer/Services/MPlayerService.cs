@@ -10,7 +10,6 @@ using System.Net.Http;
 using System.IO;
 using System.Security.Cryptography;
 using System.Security.Authentication;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using KK.SFPlayer.Models.Records;
@@ -23,7 +22,6 @@ namespace KK.SFPlayer.Services
     {
         private const int PageSize = 50;
         private const int AuthorizationTimeoutSeconds = 180;
-        private static readonly Uri CallbackUri = new(AuthenticationConstants.RedirectUri);
         private static readonly string[] RequiredScopes =
         [
             Scopes.PlaylistReadPrivate, Scopes.PlaylistReadCollaborative,
@@ -220,21 +218,12 @@ namespace KK.SFPlayer.Services
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(AuthorizationTimeoutSeconds));
-            using var listener = new HttpListener();
-            listener.Prefixes.Add(CallbackUri.GetLeftPart(UriPartial.Authority) + "/");
-            try
-            {
-                listener.Start();
-            }
-            catch (HttpListenerException)
-            {
-                throw new InvalidOperationException(AuthenticationConstants.AuthListenerFailed);
-            }
+            using var callback = SpotifySignInListener.Start(_settings.Load().SignInPort);
+            var callbackUri = callback.CallbackUri;
 
-            using var registration = timeout.Token.Register(listener.Stop);
             var (verifier, challenge) = PKCEUtil.GenerateCodes();
             var state = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-            var request = new LoginRequest(CallbackUri, clientId, LoginRequest.ResponseType.Code)
+            var request = new LoginRequest(callbackUri, clientId, LoginRequest.ResponseType.Code)
             {
                 CodeChallenge = challenge,
                 CodeChallengeMethod = "S256",
@@ -245,58 +234,28 @@ namespace KK.SFPlayer.Services
             Process.Start(new ProcessStartInfo(request.ToUri().AbsoluteUri) { UseShellExecute = true });
             try
             {
-                while (true)
+                var code = await callback.WaitForCodeAsync(state, timeout.Token);
+                var token = await _oauth.RequestToken(
+                    new PKCETokenRequest(clientId, code, callbackUri, verifier),
+                    timeout.Token);
+                if (!HasRequiredScopes(token))
                 {
-                    var context = await listener.GetContextAsync().WaitAsync(timeout.Token);
-                    var query = context.Request.QueryString;
-                    if (context.Request.Url?.AbsolutePath != CallbackUri.AbsolutePath || query["state"] != state)
-                    {
-                        context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
-                        context.Response.Close();
-                        continue;
-                    }
-
-                    var code = query["code"];
-                    var success = query["error"] is null && !string.IsNullOrWhiteSpace(code);
-                    context.Response.ContentType = "text/plain; charset=utf-8";
-                    var bytes = Encoding.UTF8.GetBytes(success ? AuthenticationConstants.AuthCallbackSuccess : AuthenticationConstants.AuthCallbackFailed);
-                    context.Response.ContentLength64 = bytes.Length;
-                    await context.Response.OutputStream.WriteAsync(bytes, timeout.Token);
-                    context.Response.Close();
-                    if (!success)
-                    {
-                        throw new InvalidOperationException(AuthenticationConstants.AuthDenied);
-                    }
-
-                    var token = await _oauth.RequestToken(
-                        new PKCETokenRequest(clientId, code!, CallbackUri, verifier),
-                        timeout.Token);
-                    if (!HasRequiredScopes(token))
-                    {
-                        throw new InvalidOperationException(AuthenticationConstants.AuthDenied);
-                    }
-                    _cache.Clear(clientId);
-                    _settings.SaveToken(clientId, token);
-                    _clientId = clientId;
-                    _token = token;
-                    _client = new SpotifyClient(_configuration.WithToken(token.AccessToken));
-                    RestorePlaybackModes();
-                    PreparePlayback();
-                    return;
+                    throw new InvalidOperationException(AuthenticationConstants.AuthDenied);
                 }
+                _cache.Clear(clientId);
+                _settings.SaveToken(clientId, token);
+                _clientId = clientId;
+                _token = token;
+                _client = new SpotifyClient(_configuration.WithToken(token.AccessToken));
+                RestorePlaybackModes();
+                PreparePlayback();
             }
             catch (Exception exception) when (
                 !cancellationToken.IsCancellationRequested &&
                 timeout.IsCancellationRequested &&
-                exception is OperationCanceledException or HttpListenerException or ObjectDisposedException)
+                exception is OperationCanceledException)
             {
                 throw new InvalidOperationException(AuthenticationConstants.AuthTimeout);
-            }
-            catch (Exception exception) when (
-                cancellationToken.IsCancellationRequested &&
-                exception is HttpListenerException or ObjectDisposedException)
-            {
-                throw new OperationCanceledException(cancellationToken);
             }
         }
 

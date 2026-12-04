@@ -16,6 +16,15 @@
                                  Text="{Binding ClientId}"
                                  AutomationProperties.Name="{x:Static constants:SettingsConstants.ClientId}" />
                     </StackPanel>
+                    <StackPanel Spacing="6">
+                        <TextBlock FontSize="12" Foreground="{DynamicResource AppTextMutedBrush}" Text="{x:Static constants:SettingsConstants.SignInPort}" />
+                        <TextBox Classes="form-field"
+                                 Text="{Binding SignInPort}"
+                                 AutomationProperties.Name="{x:Static constants:SettingsConstants.SignInPort}" />
+                        <TextBlock FontSize="11" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource AppTextMutedBrush}"
+                                   Text="{x:Static constants:SettingsConstants.SignInPortHint}" />
+                    </StackPanel>
                     <Button x:Name="LogoutButton"
                             Classes="secondary dialog-action"
                             HorizontalAlignment="Left"

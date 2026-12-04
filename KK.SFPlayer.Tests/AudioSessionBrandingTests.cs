@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using KK.SFPlayer.Constants;
 using KK.SFPlayer.Services;
 using NAudio.CoreAudioApi;
@@ -13,6 +15,77 @@ namespace KK.SFPlayer.Tests
 {
     public sealed class AudioSessionBrandingTests
     {
+        [Fact]
+        public void PlaybackOwnershipIncludesChildProcessesAndRejectsUnrelatedProcesses()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                return;
+            }
+
+            Assert.True(PlaybackProcessOwnership.Contains(Environment.ProcessId, Environment.ProcessId));
+            Assert.False(PlaybackProcessOwnership.Contains(0, Environment.ProcessId));
+            using var child = Process.Start(new ProcessStartInfo("cmd.exe")
+            {
+                Arguments = "/c set /p wait=",
+                CreateNoWindow = true,
+                UseShellExecute = false,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+            });
+            Assert.NotNull(child);
+            try
+            {
+                Assert.True(PlaybackProcessOwnership.Contains(child.Id, Environment.ProcessId));
+                Assert.False(PlaybackProcessOwnership.Contains(Environment.ProcessId, child.Id));
+            }
+            finally
+            {
+                child.StandardInput.WriteLine();
+                if (!child.WaitForExit(2000))
+                {
+                    child.Kill();
+                }
+            }
+        }
+
+        [Fact]
+        public async Task NewSessionReceivesBrandingWithoutPolling()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                return;
+            }
+
+            using var monitor = new AudioSessionBrandingMonitor(Environment.ProcessId);
+            await Task.Run(monitor.RefreshDevices);
+            using var enumerator = new MMDeviceEnumerator();
+            using var device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            using var client = device.CreateAudioClient();
+            var sessionId = Guid.NewGuid();
+            client.Initialize(AudioClientShareMode.Shared, AudioClientStreamFlags.None, 1000000, 0, client.MixFormat, sessionId);
+            var timer = Stopwatch.StartNew();
+            while (timer.Elapsed < TimeSpan.FromSeconds(3))
+            {
+                device.AudioSessionManager.RefreshSessions();
+                var sessions = device.AudioSessionManager.Sessions;
+                for (var index = 0; index < sessions.Count; index++)
+                {
+                    using var session = sessions[index];
+                    if (session.GetSessionIdentifier.Contains(sessionId.ToString(), StringComparison.OrdinalIgnoreCase) &&
+                        session.IconPath == AudioSessionBranding.IconLocation &&
+                        session.DisplayName == ApplicationConstants.AppName)
+                    {
+                        return;
+                    }
+                }
+
+                await Task.Delay(10);
+            }
+
+            Assert.Fail("The newly created session was not branded by its creation notification.");
+        }
+
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         private static extern uint ExtractIconEx(string file, int index, out IntPtr large, out IntPtr small, uint count);
 

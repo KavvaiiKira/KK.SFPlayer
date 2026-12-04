@@ -7,6 +7,8 @@ namespace KK.SFPlayer.Models.Records
     {
         public string ClientId { get; init; } = string.Empty;
 
+        public int SignInPort { get; init; } = AuthenticationConstants.DefaultSignInPort;
+
         public bool StartWithWindows { get; init; }
 
         public bool AlwaysOnTop { get; init; }

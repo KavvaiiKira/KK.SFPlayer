@@ -160,7 +160,7 @@ namespace KK.SFPlayer.ViewModels
         [RelayCommand(CanExecute = nameof(CanEdit))]
         private void OpenSettings()
         {
-            Settings.Open(ClientId, _settings.StartWithWindows, _startup.IsSupported);
+            Settings.Open(ClientId, _settings.StartWithWindows, _startup.IsSupported, _settings.SignInPort);
             try
             {
                 Settings.StartWithWindows = _startup.IsEnabled;
@@ -175,7 +175,7 @@ namespace KK.SFPlayer.ViewModels
 
         private void CloseSettings() => IsSettingsOpen = false;
 
-        private void SaveSettings(string clientId, bool startWithWindows)
+        private void SaveSettings(string clientId, bool startWithWindows, int signInPort)
         {
             var previousStartup = _startup.IsEnabled;
             if (previousStartup != startWithWindows)
@@ -190,7 +190,7 @@ namespace KK.SFPlayer.ViewModels
                 }
             }
 
-            var next = _settings with { ClientId = clientId, StartWithWindows = startWithWindows };
+            var next = _settings with { ClientId = clientId, StartWithWindows = startWithWindows, SignInPort = signInPort };
             try
             {
                 _store.Save(next);

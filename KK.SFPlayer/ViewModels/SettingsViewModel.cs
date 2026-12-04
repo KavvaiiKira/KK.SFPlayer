@@ -1,5 +1,6 @@
 using KK.SFPlayer.Constants;
 using System;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -11,7 +12,7 @@ namespace KK.SFPlayer.ViewModels
     {
         private const string ClientIdPattern = "\\A[0-9a-fA-F]{32}\\z";
 
-        private readonly Action<string, bool> _save;
+        private readonly Action<string, bool, int> _save;
         private readonly Action _close;
         private readonly Action _logout;
 
@@ -28,6 +29,9 @@ namespace KK.SFPlayer.ViewModels
         private string _clientId = string.Empty;
 
         [ObservableProperty]
+        private string _signInPort = AuthenticationConstants.DefaultSignInPort.ToString(CultureInfo.InvariantCulture);
+
+        [ObservableProperty]
         private bool _startWithWindows;
 
         [ObservableProperty]
@@ -37,7 +41,7 @@ namespace KK.SFPlayer.ViewModels
         [NotifyPropertyChangedFor(nameof(HasError))]
         private string _error = string.Empty;
 
-        internal SettingsViewModel(Action<string, bool> save, Action close, Action logout)
+        internal SettingsViewModel(Action<string, bool, int> save, Action close, Action logout)
         {
             _save = save;
             _close = close;
@@ -51,9 +55,10 @@ namespace KK.SFPlayer.ViewModels
         internal static bool IsValidClientId(string? clientId) =>
             clientId is not null && Regex.IsMatch(clientId, ClientIdPattern);
 
-        internal void Open(string clientId, bool startWithWindows, bool startupAvailable)
+        internal void Open(string clientId, bool startWithWindows, bool startupAvailable, int signInPort)
         {
             ClientId = clientId;
+            SignInPort = signInPort.ToString(CultureInfo.InvariantCulture);
             StartWithWindows = startWithWindows;
             StartupAvailable = startupAvailable;
             Error = string.Empty;
@@ -70,9 +75,16 @@ namespace KK.SFPlayer.ViewModels
                 return;
             }
 
+            if (!int.TryParse(SignInPort.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var port) ||
+                port < 0 || port > AuthenticationConstants.MaximumPort)
+            {
+                Error = SettingsConstants.InvalidSignInPort;
+                return;
+            }
+
             try
             {
-                _save(clientId, StartWithWindows);
+                _save(clientId, StartWithWindows, port);
                 _close();
             }
             catch (Exception exception)
