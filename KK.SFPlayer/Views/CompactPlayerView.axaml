@@ -39,7 +39,7 @@
                     <TextBlock FontSize="10" Opacity="0.7" Text="{Binding ElapsedTime}" />
                     <TextBlock Grid.Column="1" FontSize="10" Opacity="0.7" Text="{Binding RemainingTime}" />
                 </Grid>
-                <Grid Grid.Row="6" ColumnDefinitions="Auto,8,*">
+                <Grid Grid.Row="6" ColumnDefinitions="Auto,*,Auto">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <Button Classes="icon-button transport" Command="{Binding PreviousTrackCommand}"
                                 ToolTip.Tip="{x:Static constants:StreamingConstants.Previous}"
@@ -60,10 +60,25 @@
                             <PathIcon Width="14" Height="14" Data="M18,3 H21 V21 H18 Z M3,3 L17,12 L3,21 Z" />
                         </Button>
                     </StackPanel>
-                    <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="10" MaxHeight="28" TextWrapping="Wrap"
-                               Text="{Binding State.Status}" IsVisible="{Binding State.HasStatus}" Opacity="0.75" />
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="M2,8 H6 L12,3 V21 L6,16 H2 Z M16,8 Q20,12 16,16 M19,4 Q26,12 19,20"
+                                      Stroke="{DynamicResource AppTextBrush}" StrokeThickness="1.7"
+                                      StrokeLineCap="Round" StrokeJoin="Round" />
+                            </Canvas>
+                        </Viewbox>
+                        <Slider x:Name="VolumeSlider" Classes="volume-slider" Width="90" Height="30"
+                                Minimum="0" Maximum="100"
+                                SmallChange="1" LargeChange="5" TickFrequency="1" IsSnapToTickEnabled="True"
+                                Value="{Binding Volume, Mode=TwoWay}"
+                                AutomationProperties.Name="{x:Static constants:StreamingConstants.Volume}" />
+                    </StackPanel>
                 </Grid>
             </Grid>
         </Grid>
+        <TextBlock Margin="180,0,64,6" VerticalAlignment="Bottom" FontSize="10" TextTrimming="CharacterEllipsis"
+                   Text="{Binding State.Status}" ToolTip.Tip="{Binding State.Status}"
+                   IsVisible="{Binding State.HasStatus}" Opacity="0.75" />
     </Grid>
 </UserControl>

@@ -596,6 +596,30 @@ namespace KK.SFPlayer.Tests
             Assert.False(model.RefreshCommand.CanExecute(null));
             var compact = window.FindControl<CompactPlayerView>("CompactPlayer")!;
             Assert.Same(model.Playback, compact.DataContext);
+            var compactVolume = compact.FindControl<Slider>("VolumeSlider")!;
+            model.Playback.Volume = 35;
+            Layout(window, 540, 180);
+            Assert.Equal(35, compactVolume.Value);
+            Assert.Equal(1, compactVolume.SmallChange);
+            var positionBeforeVolume = window.Position;
+            var seeksBeforeVolume = player.Seeks.Count;
+            Click(window, compactVolume.TranslatePoint(new Point(compactVolume.Bounds.Width * 0.6, 15), window)!.Value);
+            Assert.Equal(model.Playback.Volume / 100, player.Volume);
+            Assert.Equal(positionBeforeVolume, window.Position);
+            Assert.Equal(seeksBeforeVolume, player.Seeks.Count);
+            compactVolume.Focus();
+            window.KeyPress(Key.Home, RawInputModifiers.None, PhysicalKey.Home, null);
+            window.KeyRelease(Key.Home, RawInputModifiers.None, PhysicalKey.Home, null);
+            Assert.Equal(0, player.Volume);
+            window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
+            window.KeyRelease(Key.Right, RawInputModifiers.None, PhysicalKey.ArrowRight, null);
+            Assert.Equal(0.01, player.Volume);
+            window.KeyPress(Key.End, RawInputModifiers.None, PhysicalKey.End, null);
+            window.KeyRelease(Key.End, RawInputModifiers.None, PhysicalKey.End, null);
+            Assert.Equal(1, player.Volume);
+            model.Playback.Volume = 43;
+            Layout(window, 540, 180);
+            Assert.Equal(43, window.FindControl<Slider>("VolumeSlider")!.Value);
             var originalImage = window.FindControl<RemoteImage>("FooterArtworkImage")!;
             Assert.Same(originalImage.Artwork, compact.Artwork);
             player.PublishProgress(new PlaybackProgress(60000, 180000, true, "spotify:track:outside", TrackName: "Current song", Artists: "Current artist", AlbumName: "Current album"));
@@ -639,6 +663,7 @@ namespace KK.SFPlayer.Tests
             Assert.Equal(normalHeight, model.WindowHeight);
             Assert.Equal(normalPosition, window.Position);
             Assert.Equal(playCount, player.Played.Count);
+            Assert.Equal(43, model.Playback.Volume);
         }
 
         private static void Layout(Window window, double width = 470, double height = 450)
