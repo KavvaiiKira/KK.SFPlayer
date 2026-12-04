@@ -384,7 +384,7 @@ namespace KK.SFPlayer.ViewModels
             ArtistNames = progress.Artists ?? string.Empty;
             OnPropertyChanged(nameof(HasCurrentTrack));
             NowPlaying = string.IsNullOrWhiteSpace(progress.TrackName) ? string.Empty :
-                string.IsNullOrWhiteSpace(progress.Artists) ? progress.TrackName : $"{progress.TrackName} — {progress.Artists}";
+                string.IsNullOrWhiteSpace(progress.Artists) ? progress.TrackName : $"{progress.TrackName} - {progress.Artists}";
             if (trackChanged)
             {
                 OnPropertyChanged(nameof(CurrentTrackUri));

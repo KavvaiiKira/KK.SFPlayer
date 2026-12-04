@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <None Include="..\LICENSE.txt" Link="LICENSE-KK.SFPlayer.txt" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Licenses\*.txt" CopyToPublishDirectory="PreserveNewest" />
     <AvaloniaResource Include="Assets\Fonts\*.ttf" />
     <AvaloniaResource Include="Assets\Brand\kk-brand.ico" />
     <None Update="Assets\Brand\kk-brand.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -40,6 +41,9 @@
   <ItemGroup>
     <None Include="$(PkgMicrosoft_Web_WebView2)\LICENSE.txt"
           Link="Licenses\WebView2.txt"
+          CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(PkgMicrosoft_Web_WebView2)\NOTICE.txt"
+          Link="Licenses\WebView2.Notices.txt"
           CopyToPublishDirectory="PreserveNewest" />
     <Reference Include="Microsoft.Web.WebView2.Core">
       <HintPath>$(PkgMicrosoft_Web_WebView2)\lib_manual\netcoreapp3.0\Microsoft.Web.WebView2.Core.dll</HintPath>

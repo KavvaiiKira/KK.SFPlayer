@@ -1001,7 +1001,7 @@ namespace KK.SFPlayer.Tests
             using var context = new TestContext(_ => throw new InvalidOperationException("Unexpected network request."));
             using var viewModel = new MainViewModel(context.Player, context.Store, context.Startup);
             context.Playback.PublishProgress(new PlaybackProgress(30000, 180000, true, "spotify:track:one", "spotify:playlist:demo", "First song", "Artist"));
-            Assert.Equal("First song — Artist", viewModel.Playback.NowPlaying);
+            Assert.Equal("First song - Artist", viewModel.Playback.NowPlaying);
             Assert.True(viewModel.Playback.HasNowPlaying);
             Assert.Equal("0:30", viewModel.Playback.ElapsedTime);
             Assert.Equal("-2:30", viewModel.Playback.RemainingTime);

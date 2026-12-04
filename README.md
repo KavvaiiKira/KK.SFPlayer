@@ -71,6 +71,15 @@ KK.SFPlayer позволяет слушать свои Spotify-плейлист�
 
 WebView2 Runtime нужен для Spotify Web Playback SDK. На компьютерах без этого компонента его потребуется установить один раз. Браузер Microsoft Edge устанавливать отдельно не требуется. [Распространение WebView2 Runtime](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution).
 
+## Установка
+
+1. На [странице Releases](https://github.com/KavvaiiKira/KK.SFPlayer/releases) выбери архив для своей Windows: `KK.SFPlayer-1.0.0-win-x64.zip` для 64-разрядной системы или `KK.SFPlayer-1.0.0-win-x86.zip` для 32-разрядной.
+2. Распакуй архив целиком в отдельную папку и запусти `KK.SFPlayer.exe`.
+3. Если WebView2 Runtime отсутствует, установи его по ссылке из раздела требований.
+4. Создай приложение Spotify и подключи аккаунт по инструкции ниже.
+
+Релизные сборки включают .NET Runtime; отдельно устанавливать .NET Runtime или SDK не требуется. Файлы рядом с EXE необходимы для запуска — переносить нужно всю папку. Для проверки архива используется SHA-256 из файла `KK.SFPlayer-1.0.0-SHA256SUMS.txt`.
+
 ## Первый запуск
 
 ### Создать приложение Spotify
@@ -151,7 +160,7 @@ node --test KK.SFPlayer.Tests/PlaybackBridgeTests.cjs
 .\build-release.ps1
 ```
 
-Версия берётся из `KK.SFPlayer.csproj`; предварительно указана `1.0.0`. Её можно переопределить, например для кандидата в релиз:
+Версия берётся из `KK.SFPlayer.csproj`; текущая версия — `1.0.0`. Её можно переопределить, например для кандидата в релиз:
 
 ```powershell
 .\build-release.ps1 -Version 1.0.0-rc.1
@@ -203,9 +212,13 @@ Copyright (c) 2026 KavvaiiKira. Исходный код распространя
 | Встроенный шрифт Exo 2 | SIL Open Font License 1.1 — [текст в репозитории](KK.SFPlayer/Assets/Fonts/Exo2-OFL.txt) |
 | Avalonia UI | MIT — [лицензия](https://github.com/AvaloniaUI/Avalonia/blob/master/licence.md) |
 | SpotifyAPI.Web | MIT — [лицензия](https://github.com/JohnnyCrazy/SpotifyAPI-NET/blob/master/LICENSE) |
-| NAudio | MIT — [лицензия](https://github.com/naudio/NAudio/blob/master/license.txt) |
+| NAudio | MIT — [лицензия](KK.SFPlayer/Licenses/NAudio.txt) |
+| SkiaSharp и HarfBuzzSharp | MIT и уведомления нативных компонентов — [тексты в репозитории](KK.SFPlayer/Licenses/) |
+| ANGLE | BSD и уведомления компонентов — [текст в репозитории](KK.SFPlayer/Licenses/ANGLE.txt) |
+| Newtonsoft.Json, MicroCom и Tmds.DBus | MIT — [тексты в репозитории](KK.SFPlayer/Licenses/) |
 | CommunityToolkit.Mvvm | MIT — [лицензия](https://github.com/CommunityToolkit/dotnet/blob/main/License.md) |
+| .NET Runtime и системные библиотеки | MIT и уведомления компонентов — [тексты в репозитории](KK.SFPlayer/Licenses/) |
 | Microsoft WebView2 SDK | BSD-3-Clause — [лицензия пакета](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4314.35/License) |
 | Spotify Web Playback SDK | [Spotify Developer Terms](https://developer.spotify.com/terms) |
 
-Лицензия проекта не заменяет условия сторонних компонентов. При распространении сборок необходимо сохранять относящиеся к ним уведомления и тексты лицензий; файл OFL шрифта включён в выходные файлы проекта.
+Лицензия проекта не заменяет условия сторонних компонентов. В релизные архивы включены `LICENSE-KK.SFPlayer.txt`, каталог `Licenses` с текстами и уведомлениями библиотек и файл OFL шрифта. При распространении сохраняй эти файлы; для бинарного релиза также предоставляй соответствующий исходный код, например через тег этого релиза.
