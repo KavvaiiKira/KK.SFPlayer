@@ -16,6 +16,7 @@ namespace KK.SFPlayer.Controls
 {
     public sealed partial class RemoteImage : UserControl
     {
+        public static readonly StyledProperty<int> DecodeWidthProperty = AvaloniaProperty.Register<RemoteImage, int>(nameof(DecodeWidth), 96);
         public static readonly StyledProperty<bool> AutoRetryProperty = AvaloniaProperty.Register<RemoteImage, bool>(nameof(AutoRetry));
         public static readonly StyledProperty<bool> IsRetryVisibleProperty = AvaloniaProperty.Register<RemoteImage, bool>(nameof(IsRetryVisible));
         public static readonly StyledProperty<string?> CacheVersionProperty = AvaloniaProperty.Register<RemoteImage, string?>(nameof(CacheVersion));
@@ -35,6 +36,12 @@ namespace KK.SFPlayer.Controls
         private readonly ArtworkCacheStore _currentArtwork = new(persist: false);
 
         public RemoteImage() => InitializeComponent();
+
+        public int DecodeWidth
+        {
+            get => Math.Clamp(GetValue(DecodeWidthProperty), 32, 512);
+            set => SetValue(DecodeWidthProperty, value);
+        }
 
         public bool AutoRetry
         {
@@ -115,6 +122,10 @@ namespace KK.SFPlayer.Controls
         {
             base.OnPropertyChanged(change);
 
+            if (change.Property == DecodeWidthProperty && this.IsAttachedToVisualTree())
+            {
+                Reload();
+            }
             if (change.Property == UrlProperty || change.Property == CacheOnDiskProperty || change.Property == CacheVersionProperty || change.Property == AutoRetryProperty)
             {
                 _currentArtwork.ClearMemory();
@@ -172,7 +183,7 @@ namespace KK.SFPlayer.Controls
         private void ApplyArtwork(byte[] bytes)
         {
             using var stream = new MemoryStream(bytes);
-            Artwork = Bitmap.DecodeToWidth(stream, 96);
+            Artwork = Bitmap.DecodeToWidth(stream, DecodeWidth);
             IsPlaceholderVisible = false;
             HasFailed = false;
             IsRetryVisible = false;

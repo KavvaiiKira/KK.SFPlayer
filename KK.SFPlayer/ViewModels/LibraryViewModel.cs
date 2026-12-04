@@ -80,6 +80,7 @@ namespace KK.SFPlayer.ViewModels
 
         public void UpdatePlaylist(PlaylistInfo playlist)
         {
+            _playback.UpdatePlaylistName(playlist);
             for (var index = 0; index < Playlists.Count; index++)
             {
                 if (Playlists[index].Id == playlist.Id)
@@ -110,6 +111,7 @@ namespace KK.SFPlayer.ViewModels
         {
             foreach (var playlist in page.Playlists)
             {
+                _playback.UpdatePlaylistName(playlist);
                 if (_playlistIds.Add(playlist.Id))
                 {
                     Playlists.Add(playlist);
@@ -201,7 +203,7 @@ namespace KK.SFPlayer.ViewModels
                     throw new InvalidOperationException(PlaybackConstants.NoTracks);
                 }
 
-                await _playback.PlayAsync(playlist.Uri, first, GetSort(playlist.Id), cancellationToken);
+                await _playback.PlayAsync(playlist.Uri, first, GetSort(playlist.Id), cancellationToken, playlist.Name);
             });
         }
 
@@ -236,6 +238,10 @@ namespace KK.SFPlayer.ViewModels
                 nameof(PlaybackViewModel.HasStartedPlayback) or nameof(PlaybackViewModel.IsStarting)))
             {
                 return;
+            }
+            if (Playlists.FirstOrDefault(playlist => playlist.Uri == _playback.CurrentPlaylistUri) is { } playing)
+            {
+                _playback.UpdatePlaylistName(playing);
             }
             foreach (var card in PlaylistCards)
             {

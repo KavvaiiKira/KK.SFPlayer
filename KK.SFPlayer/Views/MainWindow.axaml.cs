@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using System;
+using System.ComponentModel;
 using KK.SFPlayer.ViewModels;
 using KK.SFPlayer.Constants;
 using KK.SFPlayer.Models.Records;
@@ -18,10 +19,21 @@ namespace KK.SFPlayer.Views
             Interval = TimeSpan.FromMilliseconds(StreamingConstants.VolumePopupCloseDelayMilliseconds),
         };
         private IPointer? _volumePointer;
+        private PixelPoint _normalPosition;
+        private WindowState _normalWindowState;
+        private bool _changingMode;
 
         public MainWindow()
         {
             InitializeComponent();
+            SizeChanged += OnWindowSizeChanged;
+            CompactPlayer.ExitRequested += (_, _) =>
+            {
+                if (DataContext is MainViewModel model)
+                {
+                    model.IsCompactMode = false;
+                }
+            };
             _volumeCloseTimer.Tick += OnVolumeCloseTick;
             VolumePopup.Closed += (_, _) =>
             {
@@ -47,6 +59,7 @@ namespace KK.SFPlayer.Views
             {
                 if (DataContext is MainViewModel viewModel)
                 {
+                    viewModel.PropertyChanged += OnViewModelPropertyChanged;
                     await viewModel.InitializeAsync();
                 }
             };
@@ -56,9 +69,83 @@ namespace KK.SFPlayer.Views
                 VolumePopup.IsOpen = false;
                 if (DataContext is MainViewModel viewModel)
                 {
+                    viewModel.PropertyChanged -= OnViewModelPropertyChanged;
                     viewModel.Dispose();
                 }
             };
+        }
+
+        private void OnWindowSizeChanged(object? sender, SizeChangedEventArgs e)
+        {
+            if (!_changingMode && DataContext is MainViewModel { IsCompactMode: false } model &&
+                e.NewSize.Width >= WindowConstants.MinimumWidth && e.NewSize.Height >= WindowConstants.MinimumHeight)
+            {
+                model.WindowWidth = e.NewSize.Width;
+                model.WindowHeight = e.NewSize.Height;
+            }
+        }
+
+        private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName != nameof(MainViewModel.IsCompactMode) || sender is not MainViewModel model)
+            {
+                return;
+            }
+            _changingMode = true;
+            try
+            {
+                VolumePopup.IsOpen = false;
+                model.Playback.CommitSeek();
+                MinWidth = 0;
+                MinHeight = 0;
+                if (model.IsCompactMode)
+                {
+                    _normalPosition = Position;
+                    _normalWindowState = WindowState;
+                    WindowState = WindowState.Normal;
+                    CanResize = false;
+                    MaxWidth = CompactPlayerConstants.Width;
+                    MaxHeight = CompactPlayerConstants.Height;
+                    SetCurrentValue(WidthProperty, CompactPlayerConstants.Width);
+                    SetCurrentValue(HeightProperty, CompactPlayerConstants.Height);
+                    MinWidth = CompactPlayerConstants.Width;
+                    MinHeight = CompactPlayerConstants.Height;
+                    var area = Screens.ScreenFromPoint(Position)?.WorkingArea;
+                    if (area is { } screen)
+                    {
+                        Position = new PixelPoint(
+                            Math.Clamp(Position.X, screen.X, Math.Max(screen.X, screen.Right - (int)(CompactPlayerConstants.Width * RenderScaling))),
+                            Math.Clamp(Position.Y, screen.Y, Math.Max(screen.Y, screen.Bottom - (int)(CompactPlayerConstants.Height * RenderScaling))));
+                    }
+                }
+                else
+                {
+                    MaxWidth = WindowConstants.MaximumWidth;
+                    MaxHeight = WindowConstants.MaximumHeight;
+                    MinWidth = WindowConstants.MinimumWidth;
+                    MinHeight = WindowConstants.MinimumHeight;
+                    SetCurrentValue(WidthProperty, model.WindowWidth);
+                    SetCurrentValue(HeightProperty, model.WindowHeight);
+                    Position = _normalPosition;
+                    CanResize = true;
+                    WindowState = _normalWindowState;
+                }
+            }
+            finally
+            {
+                _changingMode = false;
+            }
+        }
+
+        private void OnArtworkPointerPressed(object? sender, PointerPressedEventArgs e)
+        {
+            if (e.ClickCount == 2 && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed &&
+                e.Source is Visual source && source is not Button &&
+                source.FindAncestorOfType<Button>() is null && DataContext is MainViewModel { Playback.HasCurrentTrack: true } model)
+            {
+                model.IsCompactMode = true;
+                e.Handled = true;
+            }
         }
 
         private void OnSearchHeaderPointerMoved(object? sender, PointerEventArgs e)

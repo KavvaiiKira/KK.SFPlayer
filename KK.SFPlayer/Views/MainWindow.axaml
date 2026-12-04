@@ -8,8 +8,8 @@
         x:Class="KK.SFPlayer.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         x:CompileBindings="True"
-        Width="{Binding WindowWidth, Mode=TwoWay}"
-        Height="{Binding WindowHeight, Mode=TwoWay}"
+        Width="{Binding WindowWidth, Mode=OneWay}"
+        Height="{Binding WindowHeight, Mode=OneWay}"
         MinWidth="{x:Static constants:WindowConstants.MinimumWidth}"
         MaxWidth="{x:Static constants:WindowConstants.MaximumWidth}"
         MinHeight="{x:Static constants:WindowConstants.MinimumHeight}"
@@ -21,14 +21,15 @@
         TransparencyLevelHint="Transparent"
         FontFamily="{DynamicResource BrandFontFamily}"
         Foreground="{DynamicResource AppTextBrush}"
-        Topmost="{Binding AlwaysOnTop}"
+        Topmost="{Binding IsWindowTopmost}"
         Icon="avares://KK.SFPlayer/Assets/Brand/kk-brand.ico"
         Title="{x:Static constants:ApplicationConstants.AppName}">
     <Window.KeyBindings>
         <KeyBinding Gesture="F5" Command="{Binding RefreshCommand}" />
     </Window.KeyBindings>
     <Grid>
-        <Border Background="{DynamicResource AppBackgroundBrush}"
+        <Border x:Name="FullPlayer" IsVisible="{Binding !IsCompactMode}"
+                Background="{DynamicResource AppBackgroundBrush}"
                 BorderBrush="{DynamicResource AppBorderBrush}"
                 BorderThickness="1"
                 CornerRadius="14">
@@ -117,10 +118,12 @@
                     </StackPanel>
                     <Grid x:Name="PlaybackFooter" Grid.Row="2" RowDefinitions="22,74" ColumnDefinitions="Auto,*">
                         <Border x:Name="NowPlayingArtwork" Grid.RowSpan="2" Margin="0,0,10,0"
-                                Width="{Binding #PlaybackFooter.Bounds.Height}" CornerRadius="8" ClipToBounds="True"
-                                IsVisible="{Binding Playback.HasCurrentTrack}">
+                                Width="{Binding #PlaybackFooter.Bounds.Height}" CornerRadius="8" ClipToBounds="True" Background="Transparent"
+                                IsVisible="{Binding Playback.HasCurrentTrack}"
+                                ToolTip.Tip="{x:Static constants:CompactPlayerConstants.Open}"
+                                PointerPressed="OnArtworkPointerPressed">
                             <Grid>
-                                <controls:RemoteImage Url="{Binding Playback.ArtworkUrl}" Stretch="UniformToFill" CacheOnDisk="False" AutoRetry="True" />
+                                <controls:RemoteImage x:Name="FooterArtworkImage" DecodeWidth="240" Url="{Binding Playback.ArtworkUrl}" Stretch="UniformToFill" CacheOnDisk="False" AutoRetry="True" />
                                 <Button x:Name="AddCurrentTrackButton" Classes="icon-button" Width="24" Height="24" MinHeight="24"
                                         Margin="4" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="12"
                                         IsVisible="{Binding Search.CanAddCurrentTrack}" Command="{Binding Search.OpenPickerCommand}"
@@ -314,13 +317,17 @@
                 </Grid>
             </Border>
         </Grid>
-        <Border Classes="resize-handle" Height="5" Margin="8,0" VerticalAlignment="Top" Background="Transparent" Cursor="SizeNorthSouth" Tag="North" PointerPressed="OnResizePointerPressed" />
-        <Border Classes="resize-handle" Height="5" Margin="8,0" VerticalAlignment="Bottom" Background="Transparent" Cursor="SizeNorthSouth" Tag="South" PointerPressed="OnResizePointerPressed" />
-        <Border Classes="resize-handle" Width="5" Margin="0,8" HorizontalAlignment="Left" Background="Transparent" Cursor="SizeWestEast" Tag="West" PointerPressed="OnResizePointerPressed" />
-        <Border Classes="resize-handle" Width="5" Margin="0,8" HorizontalAlignment="Right" Background="Transparent" Cursor="SizeWestEast" Tag="East" PointerPressed="OnResizePointerPressed" />
-        <Border Classes="resize-handle" Width="8" Height="8" HorizontalAlignment="Left" VerticalAlignment="Top" Background="Transparent" Cursor="TopLeftCorner" Tag="NorthWest" PointerPressed="OnResizePointerPressed" />
-        <Border Classes="resize-handle" Width="8" Height="8" HorizontalAlignment="Right" VerticalAlignment="Top" Background="Transparent" Cursor="TopRightCorner" Tag="NorthEast" PointerPressed="OnResizePointerPressed" />
-        <Border Classes="resize-handle" Width="8" Height="8" HorizontalAlignment="Left" VerticalAlignment="Bottom" Background="Transparent" Cursor="BottomLeftCorner" Tag="SouthWest" PointerPressed="OnResizePointerPressed" />
-        <Border Classes="resize-handle" Width="8" Height="8" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="Transparent" Cursor="BottomRightCorner" Tag="SouthEast" PointerPressed="OnResizePointerPressed" />
+        <Border IsVisible="{Binding !IsCompactMode}" Classes="resize-handle" Height="5" Margin="8,0" VerticalAlignment="Top" Background="Transparent" Cursor="SizeNorthSouth" Tag="North" PointerPressed="OnResizePointerPressed" />
+        <Border IsVisible="{Binding !IsCompactMode}" Classes="resize-handle" Height="5" Margin="8,0" VerticalAlignment="Bottom" Background="Transparent" Cursor="SizeNorthSouth" Tag="South" PointerPressed="OnResizePointerPressed" />
+        <Border IsVisible="{Binding !IsCompactMode}" Classes="resize-handle" Width="5" Margin="0,8" HorizontalAlignment="Left" Background="Transparent" Cursor="SizeWestEast" Tag="West" PointerPressed="OnResizePointerPressed" />
+        <Border IsVisible="{Binding !IsCompactMode}" Classes="resize-handle" Width="5" Margin="0,8" HorizontalAlignment="Right" Background="Transparent" Cursor="SizeWestEast" Tag="East" PointerPressed="OnResizePointerPressed" />
+        <Border IsVisible="{Binding !IsCompactMode}" Classes="resize-handle" Width="8" Height="8" HorizontalAlignment="Left" VerticalAlignment="Top" Background="Transparent" Cursor="TopLeftCorner" Tag="NorthWest" PointerPressed="OnResizePointerPressed" />
+        <Border IsVisible="{Binding !IsCompactMode}" Classes="resize-handle" Width="8" Height="8" HorizontalAlignment="Right" VerticalAlignment="Top" Background="Transparent" Cursor="TopRightCorner" Tag="NorthEast" PointerPressed="OnResizePointerPressed" />
+        <Border IsVisible="{Binding !IsCompactMode}" Classes="resize-handle" Width="8" Height="8" HorizontalAlignment="Left" VerticalAlignment="Bottom" Background="Transparent" Cursor="BottomLeftCorner" Tag="SouthWest" PointerPressed="OnResizePointerPressed" />
+        <Border IsVisible="{Binding !IsCompactMode}" Classes="resize-handle" Width="8" Height="8" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="Transparent" Cursor="BottomRightCorner" Tag="SouthEast" PointerPressed="OnResizePointerPressed" />
+        <Grid IsVisible="{Binding IsCompactMode}">
+            <views:CompactPlayerView x:Name="CompactPlayer" DataContext="{Binding Playback}"
+                                     Artwork="{Binding #FooterArtworkImage.Artwork}" />
+        </Grid>
     </Grid>
 </Window>

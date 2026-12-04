@@ -20,6 +20,20 @@ namespace KK.SFPlayer.ViewModels
         [ObservableProperty]
         private string? _artworkUrl;
 
+        [ObservableProperty]
+        private string _albumName = string.Empty;
+
+        [ObservableProperty]
+        private string _trackName = string.Empty;
+
+        [ObservableProperty]
+        private string _artistNames = string.Empty;
+
+        [ObservableProperty]
+        private string _playlistName = string.Empty;
+
+        private string? _playlistNameUri;
+
         private string? _seekTrackUri;
         private string? _seekPlaylistUri;
         private string? _startWarning;
@@ -203,12 +217,14 @@ namespace KK.SFPlayer.ViewModels
             }
         }
 
-        public async Task PlayAsync(string? playlistUri, TrackInfo track, int sort, CancellationToken cancellationToken)
+        public async Task PlayAsync(string? playlistUri, TrackInfo track, int sort, CancellationToken cancellationToken, string? playlistName = null)
         {
             IsSeeking = false;
             _seekTrackUri = null;
             _seekPlaylistUri = null;
             _startWarning = null;
+            _playlistNameUri = playlistUri;
+            PlaylistName = playlistName ?? string.Empty;
             IsStarting = true;
             _reportedPlaying = false;
             IsPlaying = false;
@@ -266,6 +282,15 @@ namespace KK.SFPlayer.ViewModels
                     IsPlaying = false;
                     OnProgressChanged(this, new PlaybackProgress(0, 0, false, null));
                 }
+            }
+        }
+
+        public void UpdatePlaylistName(PlaylistInfo playlist)
+        {
+            if (CurrentPlaylistUri == playlist.Uri)
+            {
+                _playlistNameUri = playlist.Uri;
+                PlaylistName = playlist.Name;
             }
         }
 
@@ -344,11 +369,19 @@ namespace KK.SFPlayer.ViewModels
             var trackChanged = _progress.TrackUri != progress.TrackUri || _progress.OriginalTrackUri != progress.OriginalTrackUri;
             var playlistChanged = _progress.ContextUri != progress.ContextUri;
             _progress = progress;
+            if (_playlistNameUri != progress.ContextUri)
+            {
+                _playlistNameUri = null;
+                PlaylistName = string.Empty;
+            }
             if (!IsStarting)
             {
                 HasPlayback = progress.TrackUri is not null;
             }
             ArtworkUrl = progress.ArtworkUrl;
+            AlbumName = progress.AlbumName ?? string.Empty;
+            TrackName = progress.TrackName ?? string.Empty;
+            ArtistNames = progress.Artists ?? string.Empty;
             OnPropertyChanged(nameof(HasCurrentTrack));
             NowPlaying = string.IsNullOrWhiteSpace(progress.TrackName) ? string.Empty :
                 string.IsNullOrWhiteSpace(progress.Artists) ? progress.TrackName : $"{progress.TrackName} — {progress.Artists}";

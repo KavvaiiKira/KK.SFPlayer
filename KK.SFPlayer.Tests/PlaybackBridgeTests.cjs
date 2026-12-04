@@ -336,9 +336,10 @@ test("current album artwork is published with playback state", () => {
     bridge.window.onSpotifyWebPlaybackSDKReady();
     bridge.players[0].listeners.player_state_changed({
         paused: false, duration: 180000,
-        track_window: { current_track: { uri: "spotify:track:one", album: { images: [{ url: "https://example.com/cover" }] } } }
+        track_window: { current_track: { uri: "spotify:track:one", album: { name: "Album title", images: [{ url: "https://example.com/cover" }] } } }
     });
     assert.equal(bridge.messages.at(-1).artworkUrl, "https://example.com/cover");
+    assert.equal(bridge.messages.at(-1).albumName, "Album title");
 });
 
 test("an inactive SDK session clears stale now-playing state", () => {
@@ -478,7 +479,7 @@ test("an old failed transport does not cancel the new playback intent", async ()
 test("page advertises the native protocol version before accepting commands", () => {
     const bridge = createBridge();
     assert.equal(bridge.messages[0].type, "loaded");
-    assert.equal(bridge.messages[0].protocolVersion, "3");
+    assert.equal(bridge.messages[0].protocolVersion, "4");
 });
 
 

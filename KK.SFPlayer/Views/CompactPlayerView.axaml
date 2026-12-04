@@ -1,0 +1,69 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:KK.SFPlayer.Controls"
+             xmlns:constants="using:KK.SFPlayer.Constants"
+             xmlns:vm="using:KK.SFPlayer.ViewModels"
+             x:Class="KK.SFPlayer.Views.CompactPlayerView"
+             x:Name="Root" x:DataType="vm:PlaybackViewModel" x:CompileBindings="True" UseLayoutRounding="True">
+    <Grid PointerPressed="OnDragPointerPressed">
+        <Path x:Name="Glow" Data="{x:Static constants:CompactPlayerConstants.Shape}" IsHitTestVisible="False">
+            <Path.Effect><BlurEffect Radius="16" /></Path.Effect>
+        </Path>
+        <Path x:Name="Surface" Data="{x:Static constants:CompactPlayerConstants.Shape}">
+            <Path.Effect><BlurEffect Radius="8" /></Path.Effect>
+        </Path>
+        <Grid Height="136" VerticalAlignment="Center" Margin="42,22,64,22" ColumnDefinitions="120,18,*">
+            <Border x:Name="ArtworkBorder" Width="120" Height="120" CornerRadius="12" ClipToBounds="True"
+                    Background="{DynamicResource AppSurfaceRaisedBrush}"
+                    ToolTip.Tip="{x:Static constants:CompactPlayerConstants.Close}"
+                    PointerPressed="OnArtworkPointerPressed"
+                    PointerMoved="OnArtworkPointerMoved"
+                    PointerReleased="OnArtworkPointerReleased"
+                    PointerCaptureLost="OnArtworkPointerCaptureLost">
+                <Grid>
+                    <Image x:Name="ArtworkImage" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                    <controls:PlayerBrand x:Name="ArtworkPlaceholder" Margin="6" />
+                </Grid>
+            </Border>
+            <Grid Grid.Column="2" RowDefinitions="14,22,14,16,16,10,30">
+                <controls:TrimmedTextBlock Text="{Binding PlaylistName}" FontSize="10" Opacity="0.6"
+                                           Foreground="{DynamicResource AppTextBrush}" TextTrimming="CharacterEllipsis" />
+                <controls:TrimmedTextBlock Grid.Row="1" Text="{Binding TrackName}" FontSize="16" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource AppTextBrush}" TextTrimming="CharacterEllipsis" />
+                <controls:TrimmedTextBlock Grid.Row="2" Text="{Binding ArtistNames}" FontSize="11" Opacity="0.75"
+                                           Foreground="{DynamicResource AppTextBrush}" TextTrimming="CharacterEllipsis" />
+                <Slider x:Name="SeekSlider" Grid.Row="3" Classes="volume-slider" Height="16" Minimum="0"
+                        Maximum="{Binding SeekMaximum}" Value="{Binding PositionMs, Mode=TwoWay}"
+                        IsEnabled="{Binding CanSeek}" AutomationProperties.Name="{x:Static constants:StreamingConstants.Seek}" />
+                <Grid Grid.Row="4" ColumnDefinitions="*,Auto">
+                    <TextBlock FontSize="10" Opacity="0.7" Text="{Binding ElapsedTime}" />
+                    <TextBlock Grid.Column="1" FontSize="10" Opacity="0.7" Text="{Binding RemainingTime}" />
+                </Grid>
+                <Grid Grid.Row="6" ColumnDefinitions="Auto,8,*">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Button Classes="icon-button transport" Command="{Binding PreviousTrackCommand}"
+                                ToolTip.Tip="{x:Static constants:StreamingConstants.Previous}"
+                                AutomationProperties.Name="{x:Static constants:StreamingConstants.Previous}">
+                            <PathIcon Width="14" Height="14" Data="M3,3 H6 V21 H3 Z M21,3 V21 L7,12 Z" />
+                        </Button>
+                        <Button Classes="icon-button transport" Command="{Binding TogglePlaybackCommand}"
+                                ToolTip.Tip="{Binding PlaybackTooltip}" AutomationProperties.Name="{Binding PlaybackTooltip}">
+                            <Grid Width="16" Height="16">
+                                <PathIcon Width="14" Height="14" IsVisible="{Binding IsSessionPlaying}" Data="M3,2 H8 V22 H3 Z M16,2 H21 V22 H16 Z" />
+                                <PathIcon Width="14" Height="14" IsVisible="{Binding !IsSessionPlaying}" Data="M5,2 L22,12 L5,22 Z" />
+                                <ProgressBar Height="2" IsIndeterminate="True" IsVisible="{Binding IsLoading}" />
+                            </Grid>
+                        </Button>
+                        <Button Classes="icon-button transport" Command="{Binding NextTrackCommand}"
+                                ToolTip.Tip="{x:Static constants:StreamingConstants.Next}"
+                                AutomationProperties.Name="{x:Static constants:StreamingConstants.Next}">
+                            <PathIcon Width="14" Height="14" Data="M18,3 H21 V21 H18 Z M3,3 L17,12 L3,21 Z" />
+                        </Button>
+                    </StackPanel>
+                    <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="10" MaxHeight="28" TextWrapping="Wrap"
+                               Text="{Binding State.Status}" IsVisible="{Binding State.HasStatus}" Opacity="0.75" />
+                </Grid>
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

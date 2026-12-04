@@ -450,7 +450,8 @@ namespace KK.SFPlayer.Services
                             root.GetProperty("contextUri").GetString(), root.GetProperty("trackName").GetString(),
                             root.GetProperty("artists").GetString(),
                             root.TryGetProperty("originalTrackUri", out var originalTrackUri) ? originalTrackUri.GetString() : null,
-                            root.TryGetProperty("artworkUrl", out var artworkUrl) ? artworkUrl.GetString() : null));
+                            root.TryGetProperty("artworkUrl", out var artworkUrl) ? artworkUrl.GetString() : null,
+                            root.GetProperty("albumName").GetString()));
                         break;
                     case "error":
                         HandleSdkError(root.GetProperty("code").GetString());

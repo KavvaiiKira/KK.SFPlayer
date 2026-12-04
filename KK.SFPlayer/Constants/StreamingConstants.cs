@@ -3,7 +3,7 @@ namespace KK.SFPlayer.Constants
     public static class StreamingConstants
     {
         public const string Host = "kk-sfplayer";
-        public const string BridgeProtocolVersion = "3";
+        public const string BridgeProtocolVersion = "4";
         public const string Page = "https://" + Host + "/index.html?bridge=" + BridgeProtocolVersion;
         public const string ProfileDirectory = "PlaybackProfile";
         public const string Unsupported = "In-app playback requires Windows and Microsoft Edge WebView2 Runtime.";

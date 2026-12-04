@@ -42,16 +42,19 @@ namespace KK.SFPlayer.Tests
             await scenario.Model.Search.Completion;
             await scenario.Model.Search.PlayResultCommand.ExecuteAsync(Assert.Single(scenario.Model.Search.Results));
             Assert.Equal("spotify:playlist:A", scenario.Model.Playback.CurrentPlaylistUri);
+            Assert.Equal("A", scenario.Model.Playback.PlaylistName);
 
             await scenario.Model.Playback.NextTrackCommand.ExecuteAsync(null);
             await scenario.Model.Playback.NextTrackCommand.ExecuteAsync(null);
             Assert.Equal("spotify:playlist:A", scenario.Model.Playback.CurrentPlaylistUri);
+            Assert.Equal("A", scenario.Model.Playback.PlaylistName);
             var requests = scenario.PlayRequests;
             var target = scenario.Model.Library.Playlists.Single(playlist => playlist.Id == "B");
             await scenario.Model.Library.PlayCardCommand.ExecuteAsync(target);
 
             Assert.Equal(requests + 1, scenario.PlayRequests);
             Assert.Equal("spotify:playlist:B", scenario.Model.Playback.CurrentPlaylistUri);
+            Assert.Equal("B", scenario.Model.Playback.PlaylistName);
             Assert.Equal("spotify:track:b" + firstPosition, scenario.Model.Playback.CurrentTrackUri);
             Assert.Equal(scenario.Model.Playback.CurrentTrackUri, scenario.ActualTrackUri);
             Assert.True(scenario.Model.Playback.IsPlaying);

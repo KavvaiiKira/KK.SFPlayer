@@ -548,6 +548,7 @@ namespace KK.SFPlayer.Tests
                 Layout(window);
                 Assert.False(viewModel.Search.IsPickerOpen);
 
+                VerifyCompactPlayer(window, viewModel, player);
                 window.Width = 1280;
                 window.Height = 720;
                 Layout(window, 1280, 720);
@@ -565,6 +566,79 @@ namespace KK.SFPlayer.Tests
                     Directory.Delete(directory, true);
                 }
             }
+        }
+
+        private static void VerifyCompactPlayer(MainWindow window, MainViewModel model, PreviewPlayer player)
+        {
+            var normalWidth = model.WindowWidth;
+            var normalHeight = model.WindowHeight;
+            var normalPosition = window.Position;
+            var previousTopmost = model.AlwaysOnTop;
+            var playCount = player.Played.Count;
+            var artwork = window.FindControl<Border>("NowPlayingArtwork")!;
+            var point = artwork.TranslatePoint(new Point(30, 30), window)!.Value;
+            window.MouseDown(point, MouseButton.Right);
+            window.MouseUp(point, MouseButton.Right);
+            window.MouseDown(point, MouseButton.Right);
+            window.MouseUp(point, MouseButton.Right);
+            Assert.False(model.IsCompactMode);
+            Click(window, point);
+            Click(window, point);
+            Layout(window, 540, 180);
+            Assert.True(model.IsCompactMode);
+            Assert.True(window.Topmost);
+            Assert.False(window.CanResize);
+            Assert.Equal(540, window.Bounds.Width);
+            Assert.Equal(180, window.Bounds.Height);
+            Assert.Equal(normalWidth, model.WindowWidth);
+            Assert.Equal(normalHeight, model.WindowHeight);
+            Assert.False(window.FindControl<Border>("FullPlayer")!.IsVisible);
+            Assert.False(model.RefreshCommand.CanExecute(null));
+            var compact = window.FindControl<CompactPlayerView>("CompactPlayer")!;
+            Assert.Same(model.Playback, compact.DataContext);
+            var originalImage = window.FindControl<RemoteImage>("FooterArtworkImage")!;
+            Assert.Same(originalImage.Artwork, compact.Artwork);
+            player.PublishProgress(new PlaybackProgress(60000, 180000, true, "spotify:track:outside", TrackName: "Current song", Artists: "Current artist", AlbumName: "Current album"));
+            Layout(window, 540, 180);
+            Assert.Equal("Current album", model.Playback.AlbumName);
+            Assert.Equal("Current song", model.Playback.TrackName);
+            Assert.Equal("Current artist", model.Playback.ArtistNames);
+            Assert.Contains(compact.GetVisualDescendants().OfType<TrimmedTextBlock>(), text => text.Text == "Current artist");
+            Assert.Empty(model.Playback.PlaylistName);
+            var play = compact.GetVisualDescendants().OfType<Button>().Single(button => ReferenceEquals(button.Command, model.Playback.TogglePlaybackCommand));
+            Click(window, play.TranslatePoint(new Point(15, 15), window)!.Value);
+            Assert.False(model.Playback.IsPlaying);
+            Click(window, play.TranslatePoint(new Point(15, 15), window)!.Value);
+            Assert.True(model.Playback.IsPlaying);
+            Assert.Equal(playCount, player.Played.Count);
+            var nextCount = player.NextCount;
+            var next = compact.GetVisualDescendants().OfType<Button>().Single(button => ReferenceEquals(button.Command, model.Playback.NextTrackCommand));
+            Click(window, next.TranslatePoint(new Point(15, 15), window)!.Value);
+            Assert.Equal(nextCount + 1, player.NextCount);
+            var slider = compact.FindControl<Slider>("SeekSlider")!;
+            var seeks = player.Seeks.Count;
+            Click(window, slider.TranslatePoint(new Point(slider.Bounds.Width * 0.6, 10), window)!.Value);
+            Assert.Equal(seeks + 1, player.Seeks.Count);
+            var compactArtwork = compact.FindControl<Border>("ArtworkBorder")!;
+            point = compactArtwork.TranslatePoint(new Point(30, 30), window)!.Value;
+            var compactPosition = window.Position;
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseMove(point + new Vector(24, 12), RawInputModifiers.LeftMouseButton);
+            window.MouseUp(point + new Vector(24, 12), MouseButton.Left);
+            Assert.Equal(new PixelPoint(compactPosition.X + 24, compactPosition.Y + 12), window.Position);
+            Assert.True(model.IsCompactMode);
+            point = compactArtwork.TranslatePoint(new Point(60, 60), window)!.Value;
+            Click(window, point);
+            Click(window, point);
+            Layout(window, normalWidth, normalHeight);
+            Assert.False(model.IsCompactMode);
+            Assert.Equal(previousTopmost, window.Topmost);
+            Assert.True(window.CanResize);
+            Assert.Equal(normalWidth, model.WindowWidth);
+            Assert.Equal(normalHeight, model.WindowHeight);
+            Assert.Equal(normalPosition, window.Position);
+            Assert.Equal(playCount, player.Played.Count);
         }
 
         private static void Layout(Window window, double width = 470, double height = 450)

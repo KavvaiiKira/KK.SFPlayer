@@ -31,10 +31,15 @@ namespace KK.SFPlayer.ViewModels
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(TopmostTooltip))]
+        [NotifyPropertyChangedFor(nameof(IsWindowTopmost))]
         private bool _alwaysOnTop;
 
         [ObservableProperty]
         private bool _isSettingsOpen;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsWindowTopmost))]
+        private bool _isCompactMode;
 
         internal MainViewModel(IMPlayerService player, SettingsStore store, IStartupService? startup = null)
         {
@@ -69,6 +74,8 @@ namespace KK.SFPlayer.ViewModels
 
         public bool NeedsLogin => HasClientId && !State.IsConnected && !State.IsBusy;
 
+        public bool IsWindowTopmost => IsCompactMode || AlwaysOnTop;
+
         public string TopmostTooltip => AlwaysOnTop ? WindowConstants.TopmostOn : WindowConstants.TopmostOff;
 
         public PlayerUiState State { get; }
@@ -87,7 +94,7 @@ namespace KK.SFPlayer.ViewModels
 
         private bool CanLogin => CanEdit && !State.IsConnected;
 
-        private bool CanUsePlayer => State.CanUsePlayer && !Search.IsOpen && !Search.IsPickerOpen;
+        private bool CanUsePlayer => State.CanUsePlayer && !IsCompactMode && !Search.IsOpen && !Search.IsPickerOpen;
 
         public async Task InitializeAsync()
         {
@@ -323,6 +330,15 @@ namespace KK.SFPlayer.ViewModels
 
         partial void OnIsSettingsOpenChanged(bool value) => State.IsBlocked = value;
 
+        partial void OnIsCompactModeChanged(bool value)
+        {
+            if (value)
+            {
+                Search.Close();
+            }
+            RefreshCommand.NotifyCanExecuteChanged();
+        }
+
         private void OnStateChanged(object? sender, PropertyChangedEventArgs e)
         {
             OnPropertyChanged(nameof(NeedsLogin));
@@ -330,6 +346,10 @@ namespace KK.SFPlayer.ViewModels
             LoginCommand.NotifyCanExecuteChanged();
             OpenSettingsCommand.NotifyCanExecuteChanged();
             Settings.IsConnected = State.IsConnected;
+            if (!State.IsConnected)
+            {
+                IsCompactMode = false;
+            }
             RefreshCommand.NotifyCanExecuteChanged();
         }
 

@@ -199,7 +199,7 @@ namespace KK.SFPlayer.ViewModels
                 var matches = _membership?.Find(result.Track.Uri) ?? [];
                 var match = matches.FirstOrDefault(item => item.Playlist.Uri == Playback.CurrentPlaylistUri) ?? matches.FirstOrDefault();
                 await Playback.PlayAsync(match?.Playlist.Uri, result.Track with { Position = match?.Track.Position ?? 0 },
-                    match is null ? 0 : _library.GetSort(match.Playlist.Id), token);
+                    match is null ? 0 : _library.GetSort(match.Playlist.Id), token, match?.Playlist.Name);
             });
             if (IsOpen)
             {

@@ -39,7 +39,7 @@
             audioContext.resume().catch(() => {});
         } catch {
         }
-        send({ type: "loaded", protocolVersion: "3" });
+        send({ type: "loaded", protocolVersion: "4" });
     }
 
     function publishState(state) {
@@ -60,6 +60,7 @@
             artworkUrl: current.track_window?.current_track?.album?.images?.find(image => image.url)?.url || null,
             contextUri: current.context?.uri || null,
             trackName: current.track_window?.current_track?.name || null,
+            albumName: current.track_window?.current_track?.album?.name || null,
             artists: current.track_window?.current_track?.artists?.map(artist => artist.name).join(", ") || null
         });
     }

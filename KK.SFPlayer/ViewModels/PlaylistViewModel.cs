@@ -206,7 +206,7 @@ namespace KK.SFPlayer.ViewModels
                     throw new InvalidOperationException(PlaybackConstants.NoTracks);
                 }
 
-                await Playback.PlayAsync(playlist.Uri, track, SelectedSort, cancellationToken);
+                await Playback.PlayAsync(playlist.Uri, track, SelectedSort, cancellationToken, playlist.Name);
             });
         }
 
