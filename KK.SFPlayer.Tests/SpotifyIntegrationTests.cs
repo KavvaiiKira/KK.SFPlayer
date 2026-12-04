@@ -538,12 +538,12 @@ namespace KK.SFPlayer.Tests
             Assert.True(viewModel.NeedsLogin);
             Assert.False(viewModel.IsSettingsOpen);
             Assert.False(viewModel.State.IsConnected);
-            Assert.Equal(AuthenticationConstants.SignIn, viewModel.AccountTooltip);
+            Assert.True(viewModel.LoginCommand.CanExecute(null));
             Assert.Empty(context.Handler.Requests);
         }
 
         [Fact]
-        public async Task ClearingClientIdHidesAccountButtonAgain()
+        public async Task ClearingClientIdHidesLoginButtonAgain()
         {
             using var context = new TestContext(_ => throw new InvalidOperationException("Unexpected network request."));
             context.Store.Save(new AppSettings { ClientId = ClientId });
@@ -643,13 +643,13 @@ namespace KK.SFPlayer.Tests
         }
 
         [Fact]
-        public async Task AccountWithoutConfiguredClientIdDoesNotCallSpotify()
+        public async Task LoginWithoutConfiguredClientIdDoesNotCallSpotify()
         {
             using var context = new TestContext(_ => throw new InvalidOperationException("Unexpected network request."));
             using var viewModel = new MainViewModel(context.Player, context.Store, context.Startup);
             await viewModel.InitializeAsync();
 
-            await viewModel.AccountCommand.ExecuteAsync(null);
+            await viewModel.LoginCommand.ExecuteAsync(null);
 
             Assert.Equal(SettingsConstants.ClientIdRequired, viewModel.State.Status);
             Assert.Empty(context.Handler.Requests);
@@ -682,28 +682,30 @@ namespace KK.SFPlayer.Tests
             using var nextSession = new MainViewModel(nextPlayer, context.Store, context.Startup);
             await nextSession.InitializeAsync();
             Assert.True(nextSession.State.IsConnected);
-            Assert.Equal(AuthenticationConstants.SignOut, nextSession.AccountTooltip);
+            Assert.False(nextSession.LoginCommand.CanExecute(null));
+            Assert.True(nextSession.Settings.IsConnected);
             Assert.Single(context.Handler.Requests.FindAll(request => request.Path == "/api/token"));
 
-            await nextSession.AccountCommand.ExecuteAsync(null);
-            Assert.True(nextSession.IsLogoutConfirmationOpen);
+            nextSession.OpenSettingsCommand.Execute(null);
+            nextSession.Settings.LogoutCommand.Execute(null);
+            Assert.True(nextSession.Settings.IsLogoutConfirmationOpen);
             Assert.True(nextSession.State.IsConnected);
             Assert.NotNull(context.Store.LoadToken(ClientId));
-            Assert.False(nextSession.AccountCommand.CanExecute(null));
+            Assert.False(nextSession.LoginCommand.CanExecute(null));
 
-            nextSession.CancelLogoutCommand.Execute(null);
-            Assert.False(nextSession.IsLogoutConfirmationOpen);
+            nextSession.Settings.CancelLogoutCommand.Execute(null);
+            Assert.False(nextSession.Settings.IsLogoutConfirmationOpen);
             Assert.True(nextSession.State.IsConnected);
             Assert.NotNull(context.Store.LoadToken(ClientId));
-            Assert.False(nextSession.ConfirmLogoutCommand.CanExecute(null));
+            Assert.False(nextSession.Settings.ConfirmLogoutCommand.CanExecute(null));
 
-            await nextSession.AccountCommand.ExecuteAsync(null);
-            await nextSession.ConfirmLogoutCommand.ExecuteAsync(null);
+            nextSession.Settings.LogoutCommand.Execute(null);
+            nextSession.Settings.ConfirmLogoutCommand.Execute(null);
 
-            Assert.False(nextSession.IsLogoutConfirmationOpen);
+            Assert.False(nextSession.Settings.IsLogoutConfirmationOpen);
             Assert.False(nextSession.State.IsConnected);
             Assert.True(nextSession.NeedsLogin);
-            Assert.Equal(AuthenticationConstants.SignIn, nextSession.AccountTooltip);
+            Assert.False(nextSession.Settings.IsConnected);
             Assert.Null(context.Store.LoadToken(ClientId));
             Assert.Empty(nextSession.Library.Playlists);
             Assert.True(context.Store.Load().AlwaysOnTop);
@@ -780,7 +782,7 @@ namespace KK.SFPlayer.Tests
             using var viewModel = new MainViewModel(context.Player, context.Store, context.Startup);
             await viewModel.InitializeAsync();
 
-            await viewModel.AccountCommand.ExecuteAsync(null);
+            await viewModel.LoginCommand.ExecuteAsync(null);
 
             Assert.Equal(SettingsConstants.ClientIdRequired, viewModel.State.Status);
             Assert.False(viewModel.State.IsConnected);

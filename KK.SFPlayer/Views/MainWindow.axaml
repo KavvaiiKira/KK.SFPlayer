@@ -69,8 +69,7 @@
                 <Grid Grid.Row="1"
                       Margin="{DynamicResource PageContentMargin}"
                       RowDefinitions="*,Auto,Auto"
-                      IsVisible="{Binding !IsSettingsOpen}"
-                      IsEnabled="{Binding !IsLogoutConfirmationOpen}">
+                      IsVisible="{Binding !IsSettingsOpen}">
                     <TextBlock Margin="16"
                                HorizontalAlignment="Center"
                                VerticalAlignment="Center"
@@ -247,13 +246,12 @@
                                         </Canvas>
                                     </Viewbox>
                                 </Button>
-                                <Button x:Name="AccountButton"
+                                <Button x:Name="LoginButton"
                                         Classes="icon-button"
-                                        IsVisible="{Binding HasClientId}"
-                                        Classes.active="{Binding State.IsConnected}"
-                                        ToolTip.Tip="{Binding AccountTooltip}"
-                                        AutomationProperties.Name="{Binding AccountTooltip}"
-                                        Command="{Binding AccountCommand}">
+                                        IsVisible="{Binding NeedsLogin}"
+                                        ToolTip.Tip="{x:Static constants:AuthenticationConstants.SignIn}"
+                                        AutomationProperties.Name="{x:Static constants:AuthenticationConstants.SignIn}"
+                                        Command="{Binding LoginCommand}">
                                     <Viewbox Width="18" Height="18">
                                         <Canvas Width="24" Height="24">
                                             <Path Data="M4,21 V19 A8,8 0 0 1 20,19 V21 M16,7 A4,4 0 1 1 8,7 A4,4 0 1 1 16,7 Z"
@@ -284,40 +282,7 @@
                 <Grid Grid.Row="1" IsVisible="{Binding IsSettingsOpen}">
                     <views:SettingsView DataContext="{Binding Settings}" />
                 </Grid>
-                <Border Grid.RowSpan="2"
-                        ZIndex="10"
-                        Background="#99000000"
-                        CornerRadius="14"
-                        IsVisible="{Binding IsLogoutConfirmationOpen}">
-                    <Border Width="340"
-                            Padding="20,20,20,24"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            Background="{DynamicResource AppSurfaceBrush}"
-                            BorderBrush="{DynamicResource AppBorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="14"
-                            KeyboardNavigation.TabNavigation="Cycle">
-                        <StackPanel Spacing="16">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="{x:Static constants:AuthenticationConstants.SignOut}" />
-                            <TextBlock FontSize="14" TextWrapping="Wrap" Text="{x:Static constants:AuthenticationConstants.ConfirmLogout}" />
-                            <Grid ColumnDefinitions="*,10,*">
-                                <Button x:Name="CancelLogoutButton"
-                                        Classes="secondary dialog-action"
-                                        HorizontalAlignment="Stretch"
-                                        Content="{x:Static constants:CommonConstants.Cancel}"
-                                        IsCancel="True"
-                                        IsDefault="True"
-                                        Command="{Binding CancelLogoutCommand}" />
-                                <Button Grid.Column="2"
-                                        Classes="primary dialog-action"
-                                        HorizontalAlignment="Stretch"
-                                        Content="{x:Static constants:AuthenticationConstants.SignOut}"
-                                        Command="{Binding ConfirmLogoutCommand}" />
-                            </Grid>
-                        </StackPanel>
-                    </Border>
-                </Border>
+
             </Grid>
         </Border>
         <Border Width="{x:Static constants:SearchConstants.FieldWidth}" Height="16" Margin="0,42,0,0"

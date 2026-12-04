@@ -34,10 +34,6 @@ namespace KK.SFPlayer.ViewModels
         private bool _alwaysOnTop;
 
         [ObservableProperty]
-        [NotifyCanExecuteChangedFor(nameof(ConfirmLogoutCommand))]
-        private bool _isLogoutConfirmationOpen;
-
-        [ObservableProperty]
         private bool _isSettingsOpen;
 
         internal MainViewModel(IMPlayerService player, SettingsStore store, IStartupService? startup = null)
@@ -58,7 +54,7 @@ namespace KK.SFPlayer.ViewModels
             Playlist = new PlaylistViewModel(player, State, Library, Playback);
             Search = new SearchViewModel(player, State, Playback, Library);
             Search.PropertyChanged += OnSearchChanged;
-            Settings = new SettingsViewModel(SaveSettings, CloseSettings);
+            Settings = new SettingsViewModel(SaveSettings, CloseSettings, Logout);
             State.PropertyChanged += OnStateChanged;
             State.AuthorizationLost += OnAuthorizationLost;
             Playlist.PropertyChanged += OnPlaylistChanged;
@@ -73,11 +69,7 @@ namespace KK.SFPlayer.ViewModels
 
         public bool NeedsLogin => HasClientId && !State.IsConnected && !State.IsBusy;
 
-        public bool CanConfirmLogout => State.IsConnected && !State.IsBusy && IsLogoutConfirmationOpen;
-
         public string TopmostTooltip => AlwaysOnTop ? WindowConstants.TopmostOn : WindowConstants.TopmostOff;
-
-        public string AccountTooltip => State.IsConnected ? AuthenticationConstants.SignOut : AuthenticationConstants.SignIn;
 
         public PlayerUiState State { get; }
 
@@ -92,6 +84,8 @@ namespace KK.SFPlayer.ViewModels
         private string ClientId => _settings.ClientId?.Trim() ?? string.Empty;
 
         private bool CanEdit => State.CanEdit;
+
+        private bool CanLogin => CanEdit && !State.IsConnected;
 
         private bool CanUsePlayer => State.CanUsePlayer && !Search.IsOpen && !Search.IsPickerOpen;
 
@@ -218,16 +212,14 @@ namespace KK.SFPlayer.ViewModels
 
         }
 
-        [RelayCommand(CanExecute = nameof(CanEdit))]
-        private async Task AccountAsync()
+        [RelayCommand(CanExecute = nameof(CanLogin))]
+        private async Task LoginAsync()
         {
             if (State.IsConnected)
             {
-                IsLogoutConfirmationOpen = true;
                 return;
             }
-
-            if (!State.IsConnected && !SettingsViewModel.IsValidClientId(ClientId))
+            if (!SettingsViewModel.IsValidClientId(ClientId))
             {
                 OpenSettings();
                 State.Status = SettingsConstants.ClientIdRequired;
@@ -245,26 +237,12 @@ namespace KK.SFPlayer.ViewModels
             });
         }
 
-        [RelayCommand]
-        private void CancelLogout() => IsLogoutConfirmationOpen = false;
-
-        [RelayCommand(CanExecute = nameof(CanConfirmLogout))]
-        private async Task ConfirmLogoutAsync()
+        private void Logout()
         {
-            if (!CanConfirmLogout)
-            {
-                return;
-            }
-
-            await State.RunAsync(_ =>
-            {
-                _player.Disconnect();
-                State.IsConnected = false;
-                IsLogoutConfirmationOpen = false;
-                Playlist.Close();
-                Library.Clear();
-                return Task.CompletedTask;
-            });
+            _player.Disconnect();
+            State.IsConnected = false;
+            Playlist.Close();
+            Library.Clear();
         }
 
         [RelayCommand]
@@ -343,18 +321,15 @@ namespace KK.SFPlayer.ViewModels
             }
         }
 
-        partial void OnIsSettingsOpenChanged(bool value) => State.IsBlocked = value || IsLogoutConfirmationOpen;
-
-        partial void OnIsLogoutConfirmationOpenChanged(bool value) => State.IsBlocked = value || IsSettingsOpen;
+        partial void OnIsSettingsOpenChanged(bool value) => State.IsBlocked = value;
 
         private void OnStateChanged(object? sender, PropertyChangedEventArgs e)
         {
             OnPropertyChanged(nameof(NeedsLogin));
-            OnPropertyChanged(nameof(AccountTooltip));
             OnPropertyChanged(nameof(ShowPlaylists));
-            AccountCommand.NotifyCanExecuteChanged();
+            LoginCommand.NotifyCanExecuteChanged();
             OpenSettingsCommand.NotifyCanExecuteChanged();
-            ConfirmLogoutCommand.NotifyCanExecuteChanged();
+            Settings.IsConnected = State.IsConnected;
             RefreshCommand.NotifyCanExecuteChanged();
         }
 

@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
-using System.ComponentModel;
 using System;
 using KK.SFPlayer.ViewModels;
 using KK.SFPlayer.Constants;
@@ -48,7 +47,6 @@ namespace KK.SFPlayer.Views
             {
                 if (DataContext is MainViewModel viewModel)
                 {
-                    viewModel.PropertyChanged += OnViewModelPropertyChanged;
                     await viewModel.InitializeAsync();
                 }
             };
@@ -58,7 +56,6 @@ namespace KK.SFPlayer.Views
                 VolumePopup.IsOpen = false;
                 if (DataContext is MainViewModel viewModel)
                 {
-                    viewModel.PropertyChanged -= OnViewModelPropertyChanged;
                     viewModel.Dispose();
                 }
             };
@@ -134,7 +131,7 @@ namespace KK.SFPlayer.Views
                 e.Handled = true;
                 return;
             }
-            if (e.Key == Key.Enter && DataContext is MainViewModel { IsSettingsOpen: false, IsLogoutConfirmationOpen: false })
+            if (e.Key == Key.Enter && DataContext is MainViewModel { IsSettingsOpen: false })
             {
                 e.Handled = true;
                 return;
@@ -193,24 +190,6 @@ namespace KK.SFPlayer.Views
         }
 
         private void OnSeekKeyUp(object? sender, KeyEventArgs e) => (DataContext as MainViewModel)?.Playback.CommitSeek();
-
-        private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
-        {
-            if (e.PropertyName == nameof(MainViewModel.IsLogoutConfirmationOpen) && sender is MainViewModel viewModel)
-            {
-                Dispatcher.UIThread.Post(() =>
-                {
-                    if (viewModel.IsLogoutConfirmationOpen)
-                    {
-                        CancelLogoutButton.Focus();
-                    }
-                    else
-                    {
-                        AccountButton.Focus();
-                    }
-                });
-            }
-        }
 
         private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
         {

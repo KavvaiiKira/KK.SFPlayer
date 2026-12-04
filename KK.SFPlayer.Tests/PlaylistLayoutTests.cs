@@ -401,20 +401,24 @@ namespace KK.SFPlayer.Tests
                 Layout(window);
                 Assert.Equal(new[] { viewModel.Playlist.SelectedPlaylist!.Id }, player.VersionChecks);
                 Assert.Equal(metadataRequests, player.Pages.Count);
+                Assert.False(window.FindControl<Button>("LoginButton")!.IsVisible);
                 viewModel.OpenSettingsCommand.Execute(null);
+                Layout(window);
+                var settingsView = window.GetVisualDescendants().OfType<SettingsView>().Single();
+                Assert.True(settingsView.FindControl<Button>("LogoutButton")!.IsVisible);
                 window.KeyPress(Key.F5, RawInputModifiers.None, PhysicalKey.F5, null);
                 window.KeyRelease(Key.F5, RawInputModifiers.None, PhysicalKey.F5, null);
                 Layout(window);
                 Assert.Single(player.VersionChecks);
                 Assert.Equal(metadataRequests, player.Pages.Count);
-                viewModel.Settings.CancelCommand.Execute(null);
-                viewModel.AccountCommand.Execute(null);
-                Assert.True(viewModel.IsLogoutConfirmationOpen);
+                viewModel.Settings.LogoutCommand.Execute(null);
+                Assert.True(viewModel.Settings.IsLogoutConfirmationOpen);
                 window.KeyPress(Key.F5, RawInputModifiers.None, PhysicalKey.F5, null);
                 window.KeyRelease(Key.F5, RawInputModifiers.None, PhysicalKey.F5, null);
                 Assert.Single(player.VersionChecks);
                 Assert.Equal(metadataRequests, player.Pages.Count);
-                viewModel.CancelLogoutCommand.Execute(null);
+                viewModel.Settings.CancelLogoutCommand.Execute(null);
+                viewModel.Settings.CancelCommand.Execute(null);
 
                 var back = detail.GetVisualDescendants().OfType<Button>()
                     .Single(button => ReferenceEquals(button.Command, viewModel.Playlist.BackCommand));

@@ -13,6 +13,16 @@ namespace KK.SFPlayer.ViewModels
 
         private readonly Action<string, bool> _save;
         private readonly Action _close;
+        private readonly Action _logout;
+
+        [ObservableProperty]
+        [NotifyCanExecuteChangedFor(nameof(LogoutCommand))]
+        [NotifyCanExecuteChangedFor(nameof(ConfirmLogoutCommand))]
+        private bool _isConnected;
+
+        [ObservableProperty]
+        [NotifyCanExecuteChangedFor(nameof(ConfirmLogoutCommand))]
+        private bool _isLogoutConfirmationOpen;
 
         [ObservableProperty]
         private string _clientId = string.Empty;
@@ -27,11 +37,14 @@ namespace KK.SFPlayer.ViewModels
         [NotifyPropertyChangedFor(nameof(HasError))]
         private string _error = string.Empty;
 
-        internal SettingsViewModel(Action<string, bool> save, Action close)
+        internal SettingsViewModel(Action<string, bool> save, Action close, Action logout)
         {
             _save = save;
             _close = close;
+            _logout = logout;
         }
+
+        public bool CanConfirmLogout => IsConnected && IsLogoutConfirmationOpen;
 
         public bool HasError => !string.IsNullOrEmpty(Error);
 
@@ -44,6 +57,7 @@ namespace KK.SFPlayer.ViewModels
             StartWithWindows = startWithWindows;
             StartupAvailable = startupAvailable;
             Error = string.Empty;
+            IsLogoutConfirmationOpen = false;
         }
 
         [RelayCommand]
@@ -60,6 +74,43 @@ namespace KK.SFPlayer.ViewModels
             {
                 _save(clientId, StartWithWindows);
                 _close();
+            }
+            catch (Exception exception)
+            {
+                Error = ErrorMessages.From(exception);
+            }
+        }
+
+        partial void OnIsConnectedChanged(bool value)
+        {
+            if (!value)
+            {
+                IsLogoutConfirmationOpen = false;
+            }
+        }
+
+        [RelayCommand(CanExecute = nameof(IsConnected))]
+        private void Logout()
+        {
+            Error = string.Empty;
+            IsLogoutConfirmationOpen = true;
+        }
+
+        [RelayCommand]
+        private void CancelLogout() => IsLogoutConfirmationOpen = false;
+
+        [RelayCommand(CanExecute = nameof(CanConfirmLogout))]
+        private void ConfirmLogout()
+        {
+            if (!CanConfirmLogout)
+            {
+                return;
+            }
+            try
+            {
+                _logout();
+                IsLogoutConfirmationOpen = false;
+                Error = string.Empty;
             }
             catch (Exception exception)
             {
